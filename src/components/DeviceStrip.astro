@@ -14,31 +14,29 @@ const rows = [
 	{
 		kind: 'Instruments',
 		devices: [
-			['Synth', 'Two oscillators, a sub and a resonant filter, for basses, leads, pads and plucks.'],
-			['Wavetable', 'Two oscillators that morph through tables of waves, with warps and eight modulation slots.'],
-			['FM', 'Four operators for electric pianos, bells, basses and brass.'],
-			['Sampler', 'One sound across the keys: looped, played through, or cut into slices.'],
-			['Drum Sampler', 'A pad on every note, each with up to four layers and its own envelope and filter.'],
+			['Synth', 'Two wavetable oscillators, a sub, unison and a resonant filter, for basses, leads, pads, plucks and keys.'],
+			['FM', 'Four operators for electric pianos, bells, basses, brass and mallets.'],
+			['Sampler', 'Play one sound across the keys, loop it or slice it, or load a whole multisampled instrument.'],
+			['Drum Sampler', 'A pad on every note, each with up to four layers, its own envelope and filter, and choke groups.'],
 		],
 	},
 	{
 		kind: 'Effects',
 		devices: [
-			['EQ', 'Eight bands, with a cut at each end.'],
-			['Compressor', 'Draw the curve yourself, or duck the sound under another track.'],
-			['Reverb', 'A room, a hall or a plate.'],
-			['Delay', 'Echoes in time with the song that darken like tape.'],
-			['Filter', 'A resonant filter with drive, combs and a vowel.'],
-			['Multiband', 'Dynamics in three bands, with a master band after them.'],
-			['Limiter', 'Look-ahead limiting to a true-peak ceiling, for the master.'],
-			['Saturator', 'Harmonics that make a sound warmer, fuller or grittier.'],
-			['Exciter', 'The presence and air an EQ cannot add.'],
-			['Chorus', 'From a two-voice chorus to a string machine.'],
-			['Phaser', 'The moving notches of a four-stage pedal.'],
-			['Flanger', 'The whoosh of tape flanging.'],
-			['Vinyl', 'The wow, crackle and hiss of a record.'],
-			['Vocoder', 'Makes a synth, or another track, speak with a voice.'],
-			['Stereo Expander', 'Wider or narrower, and the same in mono.'],
+			['EQ', 'Eight bands, each on the whole sound or its middle or sides, and dynamic when you need it.'],
+			['Compressor', 'Draw the curve yourself, duck under the kick, or shape the punch of every hit.'],
+			['Multiband', 'Compress, expand or limit three bands on their own, with a master band after them.'],
+			['Limiter', 'Look-ahead limiting to a true-peak ceiling, made for the master.'],
+			['Saturator', 'Warmth, weight or grit, on the whole sound or on one band of it.'],
+			['Filter', 'Sweep a sound open or closed, with drive, combs and a vowel.'],
+			['Reverb', 'A room, a plate, a hall, or any space you drop in as a recording.'],
+			['Delay', 'Echoes in time with the song that darken like tape as they repeat.'],
+			['Motion', 'Chorus, flanger and phaser in one effect.'],
+			['Time', 'Half speed, stutter and tape stop, locked to the song.'],
+			['Age', 'The wobble, crackle and hiss of a record or a worn tape.'],
+			['Stereo', 'Wider or narrower without changing the sound in mono, with the bass kept in the middle.'],
+			['Vocoder', 'Makes a synth, or any other track, speak with a voice.'],
+			['Tuner', 'Shows the note coming in and how far it is from pitch, to the cent.'],
 		],
 	},
 ].map((row) => ({
@@ -69,11 +67,11 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 		<header class="head">
 			<p class="name">Instruments and effects</p>
 			<h2 id="devices-title">
-				{capital(count(instruments))} instruments and {count(effects)} effects come with it.
+				{capital(count(instruments))} instruments and {count(effects)} effects, built in.
 			</h2>
 			<p class="lede">
-				Each has presets to start from, and every knob can be automated or modulated. Your VST®3 plug-ins load beside
-				them.
+				Each one comes with presets, and every knob can be automated or modulated. Your VST®3 plug-ins load right
+				beside them.
 			</p>
 		</header>
 		{
