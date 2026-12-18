@@ -1,7 +1,8 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Starlight's footer (the guide's edit link and its previous and next pages), then the site's own on every page: its
-// links, the copyright, and the trademark sentences Steinberg's guidelines ask for, word for word.
+// links, among them Licenses and notices (src/content/docs/licenses.mdx), the copyright, and the trademark sentences
+// Steinberg's guidelines ask for, word for word.
 import Default from '@astrojs/starlight/components/Footer.astro';
 import { repository, withBase } from '../lib/site';
 ---
@@ -11,8 +12,9 @@ import { repository, withBase } from '../lib/site';
 	<nav aria-label="Footer">
 		<a href={withBase('download/')}>Download</a>
 		<a href={withBase('guide/getting-started/')}>Guide</a>
+		<a href={withBase('about/')}>About</a>
 		<a href={withBase('guide/privacy/')}>Privacy</a>
-		<a href={withBase('about/')}>License and notices</a>
+		<a href={withBase('licenses/')}>Licenses and notices</a>
 		<a href={repository}>GitHub</a>
 	</nav>
 	<p>Copyright © 2026 the Phazite contributors. Phazite is free software under the AGPL-3.0-or-later.</p>

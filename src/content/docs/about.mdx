@@ -1,41 +1,22 @@
 ---
 title: About Phazite
-description: Who makes Phazite, the ideas it's built around, its license, and the code and fonts it and this site use.
+description: Who makes Phazite and the ideas it's built around.
 editUrl: https://github.com/august-byrne/phazite-site/edit/main/src/content/docs/about.mdx
 ---
 
-import Notices from '../../components/Notices.astro';
-import SiteNotices from '../../components/SiteNotices.astro';
+import { withBase } from '../../lib/site';
 
 Phazite is a free, open-source DAW for making beats and finishing songs. It's built in the open by the Phazite contributors, for Windows first, then Linux and macOS.
 
 ## How it works
 
-- **One track, one channel.** Each track is a row in the playlist, its own chain of instruments and effects, and a channel in the mixer, with one name and one color. There's no separate channel rack to keep in step.
+- **One track, one channel.** Each track is one row in the playlist, one chain of instruments and effects, and one channel in the mixer, with one name and one color. There's no separate channel rack to keep in step.
 - **One window for everyone.** There's no beginner mode and no pro mode. The detail is there when you look for it: in the inspector, the menus and the command search.
-- **Every action has a name.** Search for any command with Ctrl+K, read what it does, and give it the key you want.
+- **Every action has a name.** Press Ctrl+K to find any command, read what it does, and give it the key you want.
 - **Help where you're working.** The bar along the bottom says what a click, a drag or a key will do wherever the pointer is.
-- **Nothing hidden.** Routing, linked clips, automation and modulation show right where they act.
-- **Light on your computer.** Phazite keeps its own CPU and memory use low, so more of your machine goes to your music.
+- **Nothing hidden.** Routing, linked clips, automation and modulation show where they act.
+- **Light on your computer.** Phazite is built to use little CPU and memory, and its tests check that a change doesn't make it do more work.
 
 Curious how it's made? [The design](https://github.com/august-byrne/Phazite/blob/main/docs/design.md) explains each choice and the research behind it, [the roadmap](https://github.com/august-byrne/Phazite/blob/main/docs/roadmap.md) lays out the plan, and [the project board](https://github.com/users/august-byrne/projects/1) shows what's coming next, month by month.
 
-## License
-
-Phazite is licensed under the [GNU Affero General Public License, version 3 or later](https://github.com/august-byrne/Phazite/blob/main/LICENSE). Use it for anything, including music you sell. You can also share and change Phazite itself, as long as what you share stays under the same license, with its source code. It comes with no warranty.
-
-Copyright © 2026 the Phazite contributors.
-
-## What Phazite is built with
-
-Each comes with its license's text in the `licenses` folder next to Phazite, and **Help > About Phazite** shows them all.
-
-<Notices />
-
-## What this site is built with
-
-<SiteNotices />
-
-## Trademarks
-
-VST is a registered trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH. Visual Studio Code is a trademark of Microsoft Corporation: Phazite's look takes its themes' colors and layout, under their MIT license, and Phazite isn't affiliated with or endorsed by Microsoft. Other names of products are their owners' trademarks, named only to say what Phazite works with or what a sound is like.
+Phazite's license, the code and fonts it's built with, and the trademarks it names are on <a href={withBase('licenses/')}>Licenses and notices</a>.

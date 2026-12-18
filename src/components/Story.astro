@@ -92,7 +92,8 @@ const [first] = images;
 		margin-top: 6rem;
 	}
 
-	/* As wide as the window lets it be, wider than the page's text. */
+	/* As wide as the window lets it be, wider than the page's text (the window's width without its scroll bar:
+	   Hero.astro). */
 	.stage {
 		position: relative;
 		isolation: isolate;
@@ -100,8 +101,8 @@ const [first] = images;
 		grid-template-columns: minmax(0, 1fr);
 		justify-items: center;
 		gap: 1rem;
-		width: min(100vw - 2rem, 84rem);
-		margin-inline: calc(50% - min(50vw - 1rem, 42rem));
+		width: min(var(--pz-window, 100vw) - 2rem, 84rem);
+		margin-inline: calc(50% - min(var(--pz-window, 100vw) / 2 - 1rem, 42rem));
 	}
 
 	/* The part's colour behind its picture, which comes up as the chapter comes into view and drifts as the page
@@ -236,27 +237,34 @@ const [first] = images;
 		}
 	}
 
-	/* With the script, and motion welcome: the chapter is a screen tall for each step, and its stage stays in view
-	   under the header while the page scrolls through it. */
+	/* With the script, and motion welcome: the chapter is most of a screen tall for each step, and its stage, as tall as
+	   what it holds, stays in view in the middle of the window under the header while the page scrolls through it. So
+	   one chapter's stage leaves as the next one's comes, with no screen of background between them. The script measures
+	   the stage (--stage-h) and what is in it besides the picture (--around: src/scripts/home.ts). */
 	:global(.pz-motion) .story {
-		height: calc(var(--steps) * 90vh + 100vh);
-		margin-top: 0;
+		height: calc(var(--steps) * 90vh + var(--stage-h, 100vh));
+		margin-top: 3rem;
 	}
 
 	:global(.pz-motion) .stage {
 		position: sticky;
-		top: var(--sl-nav-height);
-		height: calc(100vh - var(--sl-nav-height));
-		height: calc(100svh - var(--sl-nav-height));
-		align-content: center;
+		top: max(
+			var(--sl-nav-height),
+			var(--sl-nav-height) + (100svh - var(--sl-nav-height) - var(--stage-h, 100svh)) / 2
+		);
 		padding-block: 0.75rem;
 	}
 
-	/* The frame as large as leaves room for the heading over it and the steps under it. */
+	/* The frame as large as leaves room for the heading over it and the steps under it, and never smaller than a
+	   phone's width; it comes in by growing in place, never over the steps. */
 	:global(.pz-motion) .frame {
-		width: min(100%, (100svh - var(--sl-nav-height) - 18rem) / var(--tall));
+		width: clamp(
+			min(100%, 16rem),
+			(100svh - var(--sl-nav-height) - var(--around, 18rem)) / var(--tall),
+			100%
+		);
 		opacity: calc(var(--enter) * 1.6);
-		transform: translateY(calc((1 - var(--enter)) * 5rem)) scale(calc(0.92 + var(--enter) * 0.08));
+		transform: scale(calc(0.92 + var(--enter) * 0.08));
 	}
 
 	:global(.pz-motion) .step {
@@ -281,24 +289,19 @@ const [first] = images;
 		transform-origin: 0 50%;
 	}
 
-	/* On a narrow screen, one step at a time, each in the same place. */
+	/* On a narrow screen, one step at a time, each in the same place: the step that goes is gone at once, and the next
+	   fades in, so that two steps' words never show over each other. */
 	@media (width < 50em) {
-		:global(.pz-motion) .steps {
-			min-height: 9.5rem;
-		}
-
 		:global(.pz-motion) .step {
 			grid-area: 1 / 1;
 			opacity: 0;
 			pointer-events: none;
+			transition: none;
 		}
 
 		:global(.pz-motion) .step[data-current] {
 			opacity: 1;
-		}
-
-		:global(.pz-motion) .frame {
-			width: min(100%, (100svh - var(--sl-nav-height) - 23rem) / var(--tall));
+			transition: opacity 0.25s ease;
 		}
 	}
 </style>

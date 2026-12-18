@@ -1,12 +1,13 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Download page: the latest release's installer, as its update file names it (scripts/sync.mjs), with its size and
-// SHA-256 and the line that checks it; or, while there is no release, how to build Phazite. Then the other systems,
-// Phazite Sounds and the source.
+// The Download page, for a musician first. At the top, how to get Phazite: the latest release's installer, as its update
+// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Then the free
+// sounds and the other systems. Lower down, what fewer people need: installing for every user, updates, checking the
+// download, and building Phazite from its source.
 import { Aside, Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import LucideIcon from '../components/LucideIcon.astro';
-import { formatSize, getRelease, repository, withBase } from '../lib/site';
+import { formatSize, getRelease, repository } from '../lib/site';
 
 const release = getRelease();
 const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${release.sha256}'` : '';
@@ -16,8 +17,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	frontmatter={{
 		title: 'Download',
 		description: release
-			? `Phazite ${release.version} for Windows: the installer, its SHA-256, and what's next for Linux and macOS.`
-			: "Phazite has no release yet: how to build it yourself on Windows, and what's next for Linux and macOS.",
+			? `Get Phazite ${release.version} for Windows, free: the installer, free sounds, and other ways to install it.`
+			: "Phazite has no installer yet: how to hear when the first one is out, and how to build it yourself meanwhile.",
 		editUrl: `https://github.com/august-byrne/phazite-site/edit/main/src/pages/download.astro`,
 		tableOfContents: false,
 	}}
@@ -28,20 +29,81 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 				<div class="get pz-card not-content">
 					<div>
 						<p class="name">Phazite {release.version} for Windows</p>
-						<p class="details">Windows 11 x64 · {formatSize(release.size)} · installs for you, without admin rights</p>
+						<p class="details">Windows 11 · {formatSize(release.size)} · free</p>
 					</div>
 					<a class="pz-button primary" href={release.installer}>
 						<LucideIcon name="download" />
-						Download the installer
+						Download
 					</a>
 				</div>
+				<p>
+					Open the file you downloaded and follow its steps. It installs Phazite for you, without asking for admin
+					rights. <a href={release.notes}>What's new in {release.version}</a>
+				</p>
 				<Aside type="caution" title="Pre-alpha">
-					Phazite changes from one build to the next, and projects saved now may not open in later builds. Export what
+					Phazite changes from one version to the next, and projects saved now may not open in later ones. Export what
 					you want to keep as audio.
 				</Aside>
+			</>
+		) : (
+			<>
+				<div class="get pz-card not-content">
+					<div>
+						<p class="name">Phazite for Windows</p>
+						<p class="details">No installer yet. The first release is on its way.</p>
+					</div>
+					<a class="pz-button primary" href={repository}>
+						Watch for the first release
+					</a>
+				</div>
 				<p>
-					<a href={release.notes}>What's new in {release.version}</a> · <a href={`${repository}/releases`}>All releases</a>
+					To hear when it's out, open <a href={repository}>Phazite's page on GitHub</a>, click <strong>Watch</strong>,
+					choose <strong>Custom</strong>, tick <strong>Releases</strong> and click <strong>Apply</strong>. You need a
+					free GitHub account for that. If you're used to developer tools, you can also{' '}
+					<a href="#build-it-yourself">build Phazite yourself</a> today.
 				</p>
+			</>
+		)
+	}
+
+	<h2>Free sounds</h2>
+	<p>
+		<strong>Phazite Sounds</strong> (85 drums, loops and effects) and <strong>Phazite Grand Piano</strong> are free and in
+		the public domain, so you can use them in anything. Phazite offers them the first time it opens, and{' '}
+		<strong>Help > Phazite Sounds</strong> gets them later. More packs, with an upright piano, guitars, basses and strings,
+		install from <strong>Get More Plug-ins and Sound Packs...</strong> in the browser.
+	</p>
+
+	<h2>Other systems</h2>
+	<ul>
+		<li>
+			<strong>Linux:</strong> Phazite builds and passes its tests there, and a beta comes with the first releases. Until
+			then, you can <a href="#build-it-yourself">build it yourself</a>.
+		</li>
+		<li><strong>macOS:</strong> after version 1, with Audio Units.</li>
+	</ul>
+
+	{
+		release && (
+			<>
+				<h2>Install options</h2>
+				<ul>
+					<li>
+						<strong>For every user of the PC:</strong> run the installer with <code>/ALLUSERS</code>.
+					</li>
+					<li>
+						<strong>Updates:</strong> <strong>Help > Check for Updates...</strong> finds a newer version and installs it
+						when you say so. To check each time Phazite opens, turn on{' '}
+						<strong>Check for Updates When Phazite Opens</strong>.
+					</li>
+					<li>
+						<strong>Removing it:</strong> Windows' <strong>Installed apps</strong> removes Phazite and leaves your
+						projects, presets, sounds and settings.
+					</li>
+					<li>
+						<a href={`${repository}/releases`}>All releases</a>, each with its notes.
+					</li>
+				</ul>
 
 				<h2>Check the download</h2>
 				<p>
@@ -49,72 +111,20 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					the release was built with:
 				</p>
 				<Code code={check} lang="powershell" />
-
-				<h2>Install and update</h2>
-				<ul>
-					<li>
-						The installer puts Phazite in your user folder without asking for admin rights. Run it with{' '}
-						<code>/ALLUSERS</code> to install for every user of the PC instead.
-					</li>
-					<li>
-						<strong>Help > Check for Updates...</strong> finds a newer version, and installs it when you say so. To check
-						each time Phazite opens, turn on <strong>Check for Updates When Phazite Opens</strong>.
-					</li>
-					<li>
-						Windows' <strong>Installed apps</strong> removes Phazite and leaves your projects, presets, sounds and
-						settings.
-					</li>
-				</ul>
-			</>
-		) : (
-			<>
-				<p>
-					Phazite is pre-alpha and has no release yet. Until the first one, you build it yourself, on Windows 11 x64 with
-					about 15 GB free: the README's <a href={`${repository}#try-it`}>Try it</a> has the steps, and{' '}
-					<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, with fixes for
-					when something goes wrong. The build takes a few minutes once its tools are set up.
-				</p>
-				<div class="get pz-card not-content">
-					<div>
-						<p class="name">Phazite on Windows 11 x64</p>
-						<p class="details">Pre-alpha · built from its source code</p>
-					</div>
-					<a class="pz-button primary" href={`${repository}#try-it`}>
-						How to build it
-					</a>
-				</div>
-				<Aside title="Hear when it's out">
-					On GitHub, <strong>Watch</strong> Phazite's repository and choose <strong>Custom</strong> and{' '}
-					<strong>Releases</strong> to hear when the first installer is out.
-				</Aside>
 			</>
 		)
 	}
 
-	<h2>Other systems</h2>
-	<ul>
-		<li>
-			<strong>Linux</strong> builds and passes its tests, and a beta comes with the first releases. Until then, <a
-				href={`${repository}/blob/main/docs/building.md`}>build it from its source code</a>.
-		</li>
-		<li><strong>macOS</strong> comes after version 1, with Audio Units.</li>
-	</ul>
-
-	<h2>Free sounds</h2>
+	<h2 id="build-it-yourself">Build it yourself</h2>
 	<p>
-		<strong>Phazite Sounds</strong>, 85 drums, loops and effects, and <strong>Phazite Grand Piano</strong>, a concert grand
-		for the Sampler, are free and in the public domain (CC0), so you can use them in anything. The Welcome window offers
-		both the first time Phazite opens, and <strong>Help > Phazite Sounds</strong> gets them at any time. More packs, with
-		an upright piano, guitars, basses and strings, install from <strong>Get More Plug-ins and Sound Packs...</strong> in the
-		browser. Phazite's own packs are made in <a href="https://github.com/august-byrne/phazite-sounds">their own
-		repository</a>.
+		Phazite is open source, so you can build it from its code on Windows 11 x64 with about 15 GB free. The README's{' '}
+		<a href={`${repository}#try-it`}>Try it</a> has the steps, and{' '}
+		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, for Windows and Linux,
+		with fixes for when something goes wrong. Once its tools are set up, a build takes a few minutes.
 	</p>
-
-	<h2>Source code</h2>
 	<p>
-		Phazite's code is on <a href={repository}>GitHub</a>, under the GNU Affero General Public License, version 3 or later.
-		Each release's code is tagged there. <a href={withBase('guide/getting-started/')}>Getting started</a> shows what to do
-		first.
+		The code is on <a href={repository}>GitHub</a> under the GNU Affero General Public License, version 3 or later.
+		{release && ' Each release’s code is tagged there.'}
 	</p>
 </StarlightPage>
 

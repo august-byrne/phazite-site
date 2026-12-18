@@ -128,6 +128,47 @@ function showFrame() {
 	});
 }
 
+// The room a pinned stage has: the window's height under the header, as the stages' CSS has it (100svh, the height with
+// a phone's browser bars shown, which doesn't change as they come and go).
+const room = document.createElement('div');
+room.style.cssText = [
+	'position: fixed',
+	'top: 0',
+	'left: 0',
+	'width: 0',
+	'height: calc(100svh - var(--sl-nav-height))',
+	'visibility: hidden',
+	'pointer-events: none',
+].join('; ');
+document.body.append(room);
+
+// A pinned stage is as tall as what it holds and stays in the middle of the window (Story.astro, DeviceStrip.astro):
+// its height is measured for that, and for the length of its chapter.
+function measureStage(section: HTMLElement, stage: HTMLElement) {
+	section.style.setProperty('--stage-h', `${stage.offsetHeight}px`);
+}
+
+// Each chapter's picture as large as leaves room for the heading over it and the steps under it: what is in its stage
+// besides the picture, measured, is --around, which the picture's width in Story.astro takes off the window's height.
+function fitStories() {
+	for (const story of stories) {
+		story.section.style.removeProperty('--around');
+		story.section.style.removeProperty('--stage-h');
+		if (lessMotion.matches) continue;
+
+		const style = getComputedStyle(story.stage);
+		const parts = [...story.stage.children] as HTMLElement[];
+		const around = parts
+			.filter((part) => !part.matches('[data-frame]'))
+			.reduce(
+				(sum, part) => sum + part.offsetHeight,
+				parseFloat(style.rowGap) * (parts.length - 1) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+			);
+		story.section.style.setProperty('--around', `${Math.ceil(around)}px`);
+		measureStage(story.section, story.stage);
+	}
+}
+
 // The devices' cards as wide as lets both rows fit under the heading in the window's height, and where even narrow ones
 // don't, without their descriptions (pz-short). A pixel off a card's width takes its picture's share off each row's height.
 function fitStrips() {
@@ -137,6 +178,7 @@ function fitStrips() {
 	for (const strip of strips) {
 		strip.classList.remove('pz-short');
 		strip.style.removeProperty('--card');
+		strip.style.removeProperty('--stage-h');
 		if (lessMotion.matches) continue;
 
 		const stage = strip.querySelector<HTMLElement>('.stage')!;
@@ -145,10 +187,10 @@ function fitStrips() {
 		const shape = Number(picture.getAttribute('height')) / Number(picture.getAttribute('width')) || 0.5;
 		const rows = strip.querySelectorAll('[data-row]').length;
 		const style = getComputedStyle(stage);
-		const room = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+		const space = room.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
 		const gaps = parseFloat(style.rowGap) * (stage.children.length - 1);
 		const over = () =>
-			[...stage.children].reduce((sum, child) => sum + (child as HTMLElement).offsetHeight, gaps) - room;
+			[...stage.children].reduce((sum, child) => sum + (child as HTMLElement).offsetHeight, gaps) - space;
 
 		for (const short of [false, true]) {
 			strip.classList.toggle('pz-short', short);
@@ -162,7 +204,14 @@ function fitStrips() {
 
 			if (over() <= 0) break;
 		}
+
+		measureStage(strip, stage);
 	}
+}
+
+function fitStages() {
+	fitStories();
+	fitStrips();
 }
 
 let waiting = false;
@@ -177,7 +226,7 @@ function askForFrame() {
 
 function setMotion() {
 	root.classList.toggle('pz-motion', !lessMotion.matches);
-	fitStrips();
+	fitStages();
 
 	if (lessMotion.matches) {
 		// As the page is without scripts.
@@ -228,13 +277,16 @@ document.querySelectorAll('[data-arrives]').forEach((element) => arrivals.observ
 
 window.addEventListener('scroll', askForFrame, { passive: true });
 window.addEventListener('resize', () => {
-	fitStrips();
+	fitStages();
 	askForFrame();
 });
 window.addEventListener('load', () => {
-	fitStrips();
+	fitStages();
 	askForFrame();
 });
-document.fonts?.ready.then(fitStrips);
+document.fonts?.ready.then(() => {
+	fitStages();
+	askForFrame();
+});
 lessMotion.addEventListener('change', setMotion);
 setMotion();

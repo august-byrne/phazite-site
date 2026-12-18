@@ -6,17 +6,27 @@
 import { Picture } from 'astro:assets';
 import light from '../pictures/window-light.png';
 import dark from '../pictures/window.png';
-import { getRelease, repository, withBase } from '../lib/site';
+import { getRelease, withBase } from '../lib/site';
 import LucideIcon from './LucideIcon.astro';
 
 const { hero } = Astro.locals.starlightRoute.entry.data;
 const release = getRelease();
 ---
 
-<!-- Before the page is drawn: whether it moves (src/scripts/home.ts), so that it is laid out once. -->
+<!-- Before the page is drawn, so that it is laid out once: whether it moves (src/scripts/home.ts), and the window's
+     width without its scroll bar (--pz-window), which the parts wider than the page's text are sized by. 100vw counts
+     the scroll bar in, which on Windows takes room from the page: sized by it, they scrolled the page sideways. -->
 <script is:inline>
-	if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('pz-motion');
+	(() => {
+		const root = document.documentElement;
+		if (!matchMedia('(prefers-reduced-motion: reduce)').matches) root.classList.add('pz-motion');
+		const measure = () => root.style.setProperty('--pz-window', `${root.clientWidth}px`);
+		measure();
+		new ResizeObserver(measure).observe(root);
+	})();
 </script>
+<!-- Without the script, the page's sideways overflow (up to half the scroll bar's width) is cut off. -->
+<noscript><style>:root { overflow-x: clip; }</style></noscript>
 
 <div class="hero not-content" data-hero>
 	<div class="bars" aria-hidden="true"></div>
@@ -29,14 +39,10 @@ const release = getRelease();
 				<LucideIcon name="download" />
 				{release ? 'Download for Windows' : 'Get Phazite'}
 			</a>
-			<a class="pz-button" href={repository}>Source on GitHub</a>
+			<a class="pz-button" href={withBase('guide/getting-started/')}>Read the guide</a>
 		</div>
 		<p class="status">
-			{
-				release
-					? `Version ${release.version} · Windows 11 x64 · free`
-					: 'Windows 11 x64 · free · no release yet, so you build it from source'
-			}
+			{release ? `Version ${release.version} · Windows 11 · free` : 'For Windows 11 · free · no installer yet'}
 		</p>
 	</div>
 	<div class="shot-frame" data-hero-shot>
@@ -82,7 +88,7 @@ const release = getRelease();
 	.bars {
 		position: absolute;
 		z-index: -1;
-		inset: -6rem calc(50% - 50vw + 0.5rem) 30%;
+		inset: -6rem calc(50% - var(--pz-window, 100vw) / 2 + 0.5rem) 30%;
 		background-image:
 			repeating-linear-gradient(90deg, var(--pz-border) 0 1px, transparent 1px 7rem),
 			repeating-linear-gradient(90deg, color-mix(in srgb, var(--pz-border) 45%, transparent) 0 1px, transparent 1px 1.75rem);
@@ -133,7 +139,7 @@ const release = getRelease();
 
 	/* The picture, as wide as the window lets it be, wider than the page's text. */
 	.shot-frame {
-		width: min(100vw - 2rem, 80rem);
+		width: min(var(--pz-window, 100vw) - 2rem, 80rem);
 		perspective: 100rem;
 	}
 

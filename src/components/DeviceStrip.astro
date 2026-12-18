@@ -14,29 +14,29 @@ const rows = [
 	{
 		kind: 'Instruments',
 		devices: [
-			['Synth', 'Two wavetable oscillators, a sub, unison and a resonant filter, for basses, leads, pads, plucks and keys.'],
-			['FM', 'Four operators for electric pianos, bells, basses, brass and mallets.'],
-			['Sampler', 'Play one sound across the keys, loop it or slice it, or load a whole multisampled instrument.'],
-			['Drum Sampler', 'A pad on every note, each with up to four layers, its own envelope and filter, and choke groups.'],
+			['Synth', 'Basses, leads, pads, plucks and keys, from a preset or from scratch.'],
+			['FM', 'Bells, electric pianos, brass and punchy basses.'],
+			['Sampler', 'Plays any sound across the keys. Loop it, chop it, or load a whole sampled instrument, like a piano.'],
+			['Drum Sampler', 'A pad for each sound of your kit, with its own controls to shape every hit.'],
 		],
 	},
 	{
 		kind: 'Effects',
 		devices: [
-			['EQ', 'Eight bands, each on the whole sound or its middle or sides, and dynamic when you need it.'],
-			['Compressor', 'Draw the curve yourself, duck under the kick, or shape the punch of every hit.'],
-			['Multiband', 'Compress, expand or limit three bands on their own, with a master band after them.'],
-			['Limiter', 'Look-ahead limiting to a true-peak ceiling, made for the master.'],
-			['Saturator', 'Warmth, weight or grit, on the whole sound or on one band of it.'],
-			['Filter', 'Sweep a sound open or closed, with drive, combs and a vowel.'],
-			['Reverb', 'A room, a plate, a hall, or any space you drop in as a recording.'],
-			['Delay', 'Echoes in time with the song that darken like tape as they repeat.'],
+			['EQ', 'Cut or boost any part of the sound, from the low end to the top.'],
+			['Compressor', 'Evens out loud and quiet parts, or makes drums hit harder.'],
+			['Multiband', 'A compressor for the lows, the mids and the highs, each on its own.'],
+			['Limiter', 'Makes the finished song louder without clipping.'],
+			['Saturator', 'Adds warmth, weight or grit.'],
+			['Filter', 'Sweeps a sound open or closed, for build-ups and breakdowns.'],
+			['Reverb', 'Puts a sound in a room, a hall or a real space you load in.'],
+			['Delay', 'Echoes in time with the song.'],
 			['Motion', 'Chorus, flanger and phaser in one effect.'],
-			['Time', 'Half speed, stutter and tape stop, locked to the song.'],
-			['Age', 'The wobble, crackle and hiss of a record or a worn tape.'],
-			['Stereo', 'Wider or narrower without changing the sound in mono, with the bass kept in the middle.'],
-			['Vocoder', 'Makes a synth, or any other track, speak with a voice.'],
-			['Tuner', 'Shows the note coming in and how far it is from pitch, to the cent.'],
+			['Time', 'Half speed, stutter and tape stop, in time with the song.'],
+			['Age', 'The wobble, crackle and hiss of an old record or a worn tape.'],
+			['Stereo', 'Makes a sound wider or narrower.'],
+			['Vocoder', 'Makes a synth speak with a voice from another track.'],
+			['Tuner', 'Shows which note you play and how far off pitch it is.'],
 		],
 	},
 ].map((row) => ({
@@ -69,10 +69,7 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 			<h2 id="devices-title">
 				{capital(count(instruments))} instruments and {count(effects)} effects, built in.
 			</h2>
-			<p class="lede">
-				Each one comes with presets, and every knob can be automated or modulated. Your VST®3 plug-ins load right
-				beside them.
-			</p>
+			<p class="lede">Each one comes with presets to start from, and any of its knobs can move over the song.</p>
 		</header>
 		{
 			rows.map((row) => (
@@ -111,14 +108,14 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 		margin-top: 6rem;
 	}
 
-	/* The window's whole width, so that the rows run from edge to edge. */
+	/* The window's whole width without its scroll bar (Hero.astro), so that the rows run from edge to edge. */
 	.stage {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		justify-items: center;
 		gap: 1.5rem;
-		width: 100vw;
-		margin-inline: calc(50% - 50vw);
+		width: var(--pz-window, 100vw);
+		margin-inline: calc(50% - var(--pz-window, 100vw) / 2);
 		overflow: clip;
 	}
 
@@ -166,7 +163,7 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 		gap: 1rem;
 		width: max-content;
 		margin: 0;
-		padding: 0 max(1rem, 50vw - 42rem);
+		padding: 0 max(1rem, var(--pz-window, 100vw) / 2 - 42rem);
 		list-style: none;
 		will-change: transform;
 	}
@@ -218,19 +215,20 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 		text-decoration: underline;
 	}
 
-	/* With the script, and motion welcome: the chapter is three screens tall, its stage stays in view, and the page's
-	   scroll slides the rows. */
+	/* With the script, and motion welcome: the chapter is a little over two screens tall, its stage, as tall as what it
+	   holds, stays in view in the middle of the window, and the page's scroll slides the rows. The script measures the
+	   stage (--stage-h: src/scripts/home.ts). */
 	:global(.pz-motion) .strip {
-		height: 340vh;
-		margin-top: 0;
+		height: calc(240vh + var(--stage-h, 100vh));
+		margin-top: 3rem;
 	}
 
 	:global(.pz-motion) .stage {
 		position: sticky;
-		top: var(--sl-nav-height);
-		height: calc(100vh - var(--sl-nav-height));
-		height: calc(100svh - var(--sl-nav-height));
-		align-content: center;
+		top: max(
+			var(--sl-nav-height),
+			var(--sl-nav-height) + (100svh - var(--sl-nav-height) - var(--stage-h, 100svh)) / 2
+		);
 		padding-block: 1rem;
 	}
 
