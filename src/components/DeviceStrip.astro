@@ -14,8 +14,8 @@ const rows = [
 	{
 		kind: 'Instruments',
 		devices: [
-			['Synth', 'Basses, leads, pads, plucks and keys, from a preset or from scratch.'],
-			['FM', 'Bells, electric pianos, brass and punchy basses.'],
+			['Synth', 'Basses, leads, pads, plucks and keys.'],
+			['FM', 'Bells, electric pianos, brass and basses.'],
 			['Sampler', 'Plays any sound across the keys. Loop it, chop it, or load a whole sampled instrument, like a piano.'],
 			['Drum Sampler', 'A pad for each sound of your kit, with its own controls to shape every hit.'],
 		],
@@ -32,7 +32,7 @@ const rows = [
 			['Reverb', 'Puts a sound in a room, a hall or a real space you load in.'],
 			['Delay', 'Echoes in time with the song.'],
 			['Motion', 'Chorus, flanger and phaser in one effect.'],
-			['Time', 'Half speed, stutter and tape stop, in time with the song.'],
+			['Time', 'Half speed, stutter and tape stop, locked to the beat.'],
 			['Age', 'The wobble, crackle and hiss of an old record or a worn tape.'],
 			['Stereo', 'Makes a sound wider or narrower.'],
 			['Vocoder', 'Makes a synth speak with a voice from another track.'],
@@ -65,11 +65,8 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 <section class="strip" id="devices" aria-labelledby="devices-title" data-strip>
 	<div class="stage">
 		<header class="head">
-			<p class="name">Instruments and effects</p>
-			<h2 id="devices-title">
-				{capital(count(instruments))} instruments and {count(effects)} effects, built in.
-			</h2>
-			<p class="lede">Each one comes with presets to start from, and any of its knobs can move over the song.</p>
+			<h2 id="devices-title">{capital(count(instruments))} instruments and {count(effects)} effects</h2>
+			<p class="lede">They come with Phazite, and each has presets.</p>
 		</header>
 		{
 			rows.map((row) => (
@@ -125,17 +122,8 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 		text-align: center;
 	}
 
-	.name {
-		margin: 0;
-		color: var(--sl-color-text-accent);
-		font-size: var(--sl-text-sm);
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
 	h2 {
-		margin: 0.5rem 0 0;
+		margin: 0;
 		color: var(--pz-text-bright);
 		font-size: clamp(1.75rem, 4.4vw, 3rem);
 		font-weight: 700;

@@ -1,9 +1,9 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Download page, for a musician first. At the top, how to get Phazite: the latest release's installer, as its update
-// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Then the free
-// sounds and the other systems. Lower down, what fewer people need: installing for every user, updates, checking the
-// download, and building Phazite from its source.
+// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Then the sound
+// packs and the other systems. Lower down, what fewer people need: installing for every user, updates, checking the
+// download, and building Phazite from its source. Each fact is said once (index.astro says how).
 import { Aside, Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import LucideIcon from '../components/LucideIcon.astro';
@@ -17,8 +17,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	frontmatter={{
 		title: 'Download',
 		description: release
-			? `Get Phazite ${release.version} for Windows, free: the installer, free sounds, and other ways to install it.`
-			: "Phazite has no installer yet: how to hear when the first one is out, and how to build it yourself meanwhile.",
+			? `Phazite ${release.version} for Windows: the installer, sound packs, and building it yourself.`
+			: 'Phazite has no installer yet. How to hear when the first one is out, and how to build it yourself.',
 		editUrl: `https://github.com/august-byrne/phazite-site/edit/main/src/pages/download.astro`,
 		tableOfContents: false,
 	}}
@@ -28,8 +28,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 			<>
 				<div class="get pz-card not-content">
 					<div>
-						<p class="name">Phazite {release.version} for Windows</p>
-						<p class="details">Windows 11 · {formatSize(release.size)} · free</p>
+						<p class="name">Phazite {release.version}</p>
+						<p class="details">Windows 11, 64-bit · {formatSize(release.size)}</p>
 					</div>
 					<a class="pz-button primary" href={release.installer}>
 						<LucideIcon name="download" />
@@ -37,12 +37,11 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					</a>
 				</div>
 				<p>
-					Open the file you downloaded and follow its steps. It installs Phazite for you, without asking for admin
-					rights. <a href={release.notes}>What's new in {release.version}</a>
+					Open the file and follow its steps. It installs Phazite for you alone, without admin rights.{' '}
+					<a href={release.notes}>What's new in {release.version}</a>
 				</p>
 				<Aside type="caution" title="Pre-alpha">
-					Phazite changes from one version to the next, and projects saved now may not open in later ones. Export what
-					you want to keep as audio.
+					Projects saved now may not open in later versions. Export what you want to keep as audio.
 				</Aside>
 			</>
 		) : (
@@ -50,58 +49,53 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 				<div class="get pz-card not-content">
 					<div>
 						<p class="name">Phazite for Windows</p>
-						<p class="details">No installer yet. The first release is on its way.</p>
+						<p class="details">No installer yet</p>
 					</div>
 					<a class="pz-button primary" href={repository}>
-						Watch for the first release
+						Watch for releases
 					</a>
 				</div>
 				<p>
-					To hear when it's out, open <a href={repository}>Phazite's page on GitHub</a>, click <strong>Watch</strong>,
-					choose <strong>Custom</strong>, tick <strong>Releases</strong> and click <strong>Apply</strong>. You need a
-					free GitHub account for that. If you're used to developer tools, you can also{' '}
-					<a href="#build-it-yourself">build Phazite yourself</a> today.
+					On <a href={repository}>Phazite's GitHub page</a>, click <strong>Watch</strong>, choose <strong>Custom</strong>,
+					tick <strong>Releases</strong> and click <strong>Apply</strong>. You need a free GitHub account. If you're used
+					to developer tools, you can <a href="#build-it-yourself">build Phazite yourself</a> now.
 				</p>
 			</>
 		)
 	}
 
-	<h2>Free sounds</h2>
+	<h2>Sound packs</h2>
 	<p>
-		<strong>Phazite Sounds</strong> (85 drums, loops and effects) and <strong>Phazite Grand Piano</strong> are free and in
-		the public domain, so you can use them in anything. Phazite offers them the first time it opens, and{' '}
+		<strong>Phazite Sounds</strong> (85 drums, loops and effects) and <strong>Phazite Grand Piano</strong> are in the public
+		domain, so you can use them in anything. Phazite offers them the first time it opens, and{' '}
 		<strong>Help > Phazite Sounds</strong> gets them later. More packs, with an upright piano, guitars, basses and strings,
 		install from <strong>Get More Plug-ins and Sound Packs...</strong> in the browser.
 	</p>
 
-	<h2>Other systems</h2>
-	<ul>
-		<li>
-			<strong>Linux:</strong> Phazite builds and passes its tests there, and a beta comes with the first releases. Until
-			then, you can <a href="#build-it-yourself">build it yourself</a>.
-		</li>
-		<li><strong>macOS:</strong> after version 1, with Audio Units.</li>
-	</ul>
+	<h2>Linux and macOS</h2>
+	<p>
+		A Linux beta comes with the first releases. Phazite already builds and passes its tests there, so you can{' '}
+		<a href="#build-it-yourself">build it yourself</a>. macOS comes after version 1, with Audio Units.
+	</p>
 
 	{
 		release && (
 			<>
-				<h2>Install options</h2>
+				<h2>Installing and updating</h2>
 				<ul>
 					<li>
-						<strong>For every user of the PC:</strong> run the installer with <code>/ALLUSERS</code>.
+						To install for every user of the PC, run the installer with <code>/ALLUSERS</code>.
 					</li>
 					<li>
-						<strong>Updates:</strong> <strong>Help > Check for Updates...</strong> finds a newer version and installs it
-						when you say so. To check each time Phazite opens, turn on{' '}
-						<strong>Check for Updates When Phazite Opens</strong>.
+						<strong>Help > Check for Updates...</strong> finds a newer version and installs it when you say so.{' '}
+						<strong>Check for Updates When Phazite Opens</strong> checks each time.
 					</li>
 					<li>
-						<strong>Removing it:</strong> Windows' <strong>Installed apps</strong> removes Phazite and leaves your
-						projects, presets, sounds and settings.
+						Windows' <strong>Installed apps</strong> removes Phazite and leaves your projects, presets, sounds and
+						settings.
 					</li>
 					<li>
-						<a href={`${repository}/releases`}>All releases</a>, each with its notes.
+						<a href={`${repository}/releases`}>Every release</a> is on GitHub, with its notes.
 					</li>
 				</ul>
 
@@ -117,14 +111,14 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 
 	<h2 id="build-it-yourself">Build it yourself</h2>
 	<p>
-		Phazite is open source, so you can build it from its code on Windows 11 x64 with about 15 GB free. The README's{' '}
-		<a href={`${repository}#try-it`}>Try it</a> has the steps, and{' '}
-		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, for Windows and Linux,
-		with fixes for when something goes wrong. Once its tools are set up, a build takes a few minutes.
+		On Windows, you need Windows 11 (64-bit) and about 15 GB free. The README's <a href={`${repository}#try-it`}>Try it</a> has the
+		steps, and <a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, for Windows and
+		Linux, with fixes for when something goes wrong. Once its tools are set up, a build takes a few minutes.
 	</p>
 	<p>
-		The code is on <a href={repository}>GitHub</a> under the GNU Affero General Public License, version 3 or later.
-		{release && ' Each release’s code is tagged there.'}
+		The code is on <a href={repository}>GitHub</a> under the GNU Affero General Public License, version 3 or later{
+			release ? ', with each release tagged.' : '.'
+		}
 	</p>
 </StarlightPage>
 

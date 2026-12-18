@@ -5,6 +5,8 @@
 // picture it shows: its left and top edges and its width, each as a part of the whole picture (0 to 1), with the frame's
 // shape. A step may show another of the chapter's pictures (image), which fades in. What is put inside the component
 // lies over the picture and moves with it. The tint is a colour of the part's picture, which glows faintly behind it.
+// The heading is the part's name alone ("Playlist"): the steps say what it does, so nothing above or under the heading
+// says it again.
 // Each picture comes in the app's dark theme and in its light one, and the site's theme chooses.
 // Without scripts, or for a visitor who asked for less motion, the chapter is as tall as it looks: the whole picture,
 // with its steps under it.
@@ -13,15 +15,14 @@ import { Picture } from 'astro:assets';
 
 interface Props {
 	id: string;
-	name: string; // the part: "Playlist"
-	title: string;
+	title: string; // the part's name: "Playlist"
 	tint: string;
 	images: { src: ImageMetadata; light: ImageMetadata; alt: string }[];
 	steps: { title: string; text: string; view: [number, number, number]; image?: number }[];
 	guide: { href: string; label: string };
 }
 
-const { id, name, title, tint, images, steps, guide } = Astro.props;
+const { id, title, tint, images, steps, guide } = Astro.props;
 const [first] = images;
 ---
 
@@ -33,10 +34,7 @@ const [first] = images;
 	style={`--steps: ${steps.length}; --shape: ${first.src.width} / ${first.src.height}; --tall: ${first.src.height / first.src.width}; --tint: ${tint}`}
 >
 	<div class="stage">
-		<header class="head">
-			<p class="name">{name}</p>
-			<h2 id={`${id}-title`}>{title}</h2>
-		</header>
+		<h2 class="head" id={`${id}-title`}>{title}</h2>
 		<div class="frame" data-frame>
 			<div class="film" data-film>
 				{
@@ -122,17 +120,8 @@ const [first] = images;
 		text-align: center;
 	}
 
-	.name {
-		margin: 0;
-		color: var(--sl-color-text-accent);
-		font-size: var(--sl-text-sm);
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
 	h2 {
-		margin: 0.5rem 0 0;
+		margin: 0;
 		color: var(--pz-text-bright);
 		font-size: clamp(1.75rem, 4.4vw, 3rem);
 		font-weight: 700;

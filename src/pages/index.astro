@@ -1,10 +1,13 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The home page, in the order a musician weighs a DAW. First that Phazite is free (the hero, src/components/Hero.astro,
-// and what free means). Then what it does every day: a chapter for each of its main parts, whose picture stays in view
-// while the page scrolls through what the part does (Story.astro, DeviceStrip.astro, src/scripts/home.ts), and the rest
-// in short. Then what it brings to bigger work: plug-ins, gear and big songs. Last, how it keeps work from being lost,
-// and how to get it. Detail for power users (true peak, sidechains, SFZ) stays in the guide.
+// The home page, in the order a musician weighs a DAW: that Phazite is free (the hero, src/components/Hero.astro); what
+// it does every day, a chapter for each of its main parts, whose picture stays in view while the page scrolls through
+// what the part does (Story.astro, DeviceStrip.astro, src/scripts/home.ts), and the rest in short; what it brings to
+// bigger work; and last how it keeps work from being lost. Detail for power users (true peak, sidechains, SFZ) stays in
+// the guide.
+// Each fact is said once on the page. A heading names what is under it and claims nothing the text then repeats; no
+// label sits over a heading, no line under a heading sums up the cards after it, and a card's text starts with what its
+// title doesn't say.
 // The pictures (src/pictures) are painted by Phazite's tests (README.md says how), each in the app's dark theme and in
 // its light one, as the site's theme is. Each step's view is a place in its picture, so look at the page after the
 // pictures are painted anew, and commit both together.
@@ -24,93 +27,82 @@ import { getRelease, repository, withBase } from '../lib/site';
 
 const release = getRelease();
 
-// What free means.
-const free = [
-	{ title: 'Free for any use', text: 'That includes music you sell. What you make with it is yours.' },
-	{ title: 'Nothing to pay later', text: 'There is no subscription, no paid version and no account to make.' },
-	{
-		title: 'Open source',
-		text: 'All of the code is public, so anyone can check it, fix it or add to it.',
-		link: { href: repository, label: 'The code on GitHub' },
-	},
-];
-
 // The rest of what a song needs, day to day.
 const more = [
 	{
 		icon: 'circle',
 		title: 'Record',
-		text: 'Record notes from a MIDI keyboard or your computer keys, and audio through your audio interface, with a count-in and punch-in. Capture turns the notes you played in the last 30 seconds into a clip, even if you weren’t recording.',
+		text: 'Play in from a MIDI keyboard or your computer keys, or record audio from your interface’s inputs, with a count-in and punch-in. Capture turns the notes you played in the last 30 seconds into a clip, even when nothing was recording.',
 		href: withBase('guide/recording/'),
 	},
 	{
 		icon: 'scissors',
 		title: 'Edit audio',
-		text: 'Trim, fade and reverse audio clips, change their pitch, and make them follow the song’s tempo.',
+		text: 'Trim, fade and reverse clips, change their pitch, and make them follow the song’s tempo.',
 		href: withBase('guide/audio-clips/'),
 	},
 	{
 		icon: 'metronome',
 		title: 'Tempo changes',
-		text: 'Hold, jump or ramp the tempo anywhere in the song. Notes stay on their beats.',
+		text: 'Speed up, slow down or ramp anywhere along the song. Notes stay on their beats.',
 		href: withBase('guide/playlist/#tempo-changes'),
 	},
 	{
 		icon: 'arrow-up-to-line',
 		title: 'Export',
-		text: 'Export the song, or each track as a file of its own, to WAV or FLAC.',
+		text: 'Bounce the whole song, or each track to a file of its own, as WAV or FLAC.',
 		href: withBase('guide/exporting/'),
 	},
 	{
 		icon: 'library',
-		title: 'Free sounds',
-		text: 'Download drums, loops, effects and a concert grand piano from inside Phazite, and more packs with guitars, basses and strings. They’re free to use in anything, even songs you sell.',
+		title: 'Sound packs',
+		text: 'Drums, loops, effects and a concert grand piano download from inside Phazite, and more packs add guitars, basses and strings. They’re in the public domain, so you can use them in anything.',
 		href: withBase('guide/browser/'),
 	},
 	{
 		icon: 'play',
-		title: 'Learn as you go',
-		text: 'Open an example song and take it apart, or follow a lesson: a first beat, recording, arranging, effects or chords. The bar along the bottom of the window says what a click or a key will do.',
+		title: 'Lessons',
+		text: 'Make a first beat, record, arrange, add effects or write chords one step at a time, or open an example song and take it apart. The bar along the bottom says what a click or a key will do.',
 		href: withBase('guide/getting-started/'),
 	},
 ];
 
-// For bigger work: what someone already has, and how it comes along.
+// What someone already has, and how it comes along.
 const bring = [
 	{
 		icon: 'app-window',
-		title: 'Your plug-ins',
-		text: 'Phazite finds your VST®3 instruments and effects and opens them in their own windows. It also offers a list of free plug-ins, and installs most of them for you.',
+		title: 'VST®3 plug-ins',
+		text: 'Phazite finds your instruments and effects and opens them in their own windows. It also lists free plug-ins and installs most of them for you.',
 		href: withBase('guide/browser/'),
 	},
 	{
 		icon: 'keyboard-music',
-		title: 'Your gear',
-		text: 'Play through an audio interface with an ASIO® driver, and record from a MIDI keyboard. Link any knob or fader on a controller to any control in Phazite.',
+		title: 'Audio and MIDI gear',
+		text: 'An audio interface with an ASIO® driver plays with the lowest latency. MIDI learn links any knob or fader on a controller to any control.',
 		href: withBase('guide/recording/'),
 	},
 	{
 		icon: 'layout-dashboard',
-		title: 'Your way of working',
-		text: 'A playlist, a piano roll and a mixer, as in FL Studio. Each track is one row, one chain of instruments and effects, and one mixer channel.',
+		title: 'FL Studio’s workflow',
+		text: 'There’s no channel rack: each track is one row in the playlist, one chain of devices and one mixer channel.',
 		href: withBase('guide/faq/#im-coming-from-fl-studio-whats-different'),
 	},
 	{
 		icon: 'mouse-pointer-2',
-		title: 'Your shortcuts',
-		text: "Start with FL Studio's or Ableton Live's shortcuts, and change any key you like. Ctrl+K finds any command by its name.",
+		title: 'Shortcuts',
+		text: "Start with FL Studio's or Ableton Live's keys and change any of them. Ctrl+K finds every command by name.",
 		href: withBase('guide/keyboard/'),
 	},
 	{
 		icon: 'file-music',
-		title: 'Your songs',
-		text: 'Open a DAWproject from Bitwig Studio, Studio One or Cubase, and save yours as one to finish it there. MIDI files and audio drag straight in.',
+		title: 'DAWproject',
+		text: 'Open a song from Bitwig Studio, Studio One or Cubase, and save yours to finish it there. MIDI files and audio drag straight in.',
 		href: withBase('guide/exporting/'),
 	},
 	{
 		icon: 'folder-open',
-		title: 'Your sounds',
-		text: 'Add your sample folders to the browser, and hear any sound before you use it.',
+		title: 'Sample folders',
+		text: 'Add yours to the browser and hear any sound before you use it.',
 		href: withBase('guide/browser/'),
 	},
 ];
@@ -120,25 +112,25 @@ const keep = [
 	{
 		icon: 'rotate-ccw-clock',
 		title: 'Versions',
-		text: 'Save a version whenever the song is worth keeping. See what changed since, go back to any version, or hear an old mix next to the song while it plays.',
+		text: 'Save one whenever the song is worth keeping. See what changed since, go back to any of them, or hear an old mix next to the song while it plays.',
 		href: withBase('guide/versions/'),
 	},
 	{
 		icon: 'git-branch',
 		title: 'Branches',
-		text: 'Try an idea on a branch, like a radio edit or a different chorus. Switch between branches while the song plays, and bring the best parts back.',
+		text: 'Try an idea, such as a radio edit or another chorus, beside the main song. Switch between them while it plays, and bring the best parts back.',
 		href: withBase('guide/versions/#try-an-idea-on-a-branch'),
 	},
 	{
 		icon: 'clock',
 		title: 'Automatic saves',
-		text: 'Once a song has a name, Phazite keeps it saved as you work and puts a copy in its history every 10 minutes. If Phazite closes unexpectedly, it offers to bring back what you hadn’t saved.',
+		text: 'Once a song has a name, Phazite keeps it saved as you work and puts a copy in its history every 10 minutes. After a crash, it offers to bring back what you hadn’t saved.',
 		href: withBase('guide/versions/#automatic-saves-a-history-without-asking'),
 	},
 	{
 		icon: 'audio-lines',
 		title: 'Plug-in crashes',
-		text: 'Each plug-in runs separately from Phazite. If one crashes or freezes, Phazite carries on: the plug-in’s slot says so, with a Reload button, and the rest of the song keeps playing.',
+		text: 'Each plug-in runs apart from Phazite. When one crashes or freezes, its slot says so and offers Reload, and the rest of the song plays on.',
 		href: withBase('guide/troubleshooting/#a-plug-in-crashed'),
 	},
 ];
@@ -148,44 +140,20 @@ const keep = [
 	frontmatter={{
 		title: 'A free, open-source DAW',
 		description:
-			'Phazite is a free, open-source DAW for Windows. Write, record, arrange and mix whole songs, with instruments and effects built in and room for your VST3 plug-ins.',
+			'Phazite is a free, open-source DAW for Windows, with instruments and effects built in. It plays your VST3 plug-ins, and you can use it for any music, including songs you sell.',
 		template: 'splash',
 		hero: {
-			title: 'Make music for free.',
+			title: 'A free DAW for Windows',
 			tagline:
-				'Phazite is a DAW for Windows. Write, record, arrange and mix whole songs, with instruments and effects built in.',
+				"Use Phazite for any music, including songs you sell. There's no paid version, no subscription and no account, and its code is open source.",
 		},
 		editUrl: false,
 	}}
 >
 	<div class="home not-content">
-		<section class="band free" aria-labelledby="free-title" data-arrives>
-			<p class="kicker">Free</p>
-			<h2 id="free-title">Every feature is free.</h2>
-			<dl class="facts">
-				{
-					free.map((item) => (
-						<div>
-							<dt>{item.title}</dt>
-							<dd>
-								{item.text}
-								{item.link && (
-									<>
-										{' '}
-										<a href={item.link.href}>{item.link.label}</a>
-									</>
-								)}
-							</dd>
-						</div>
-					))
-				}
-			</dl>
-		</section>
-
 		<Story
 			id="playlist"
-			name="Playlist"
-			title="Your whole song at a glance."
+			title="Playlist"
 			tint="#d55e00"
 			images={[
 				{
@@ -197,17 +165,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Arrange',
-					text: 'Lay out tracks, folders and clips on one timeline. Drag sounds in from the browser, then cut, copy and move clips.',
+					text: 'Drag sounds in from the browser, then cut, copy and move clips along the timeline. Folders keep related tracks together, such as a kit’s.',
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Sections and chords',
-					text: 'Name the parts of the song, like the intro, the drop and the breakdown, above the bar numbers. The chord lane holds the chords, with 40 common progressions to start from.',
+					text: 'Name the intro, the drop and the breakdown above the bar numbers. Under them, the chord lane holds the progression, or one of 40 common ones to start from.',
 					view: [0.035, 0.105, 0.56],
 				},
 				{
 					title: 'Automation',
-					text: 'Draw how a knob moves over the song. Its lane sits under its track, lined up with the music.',
+					text: 'Draw how a knob moves over the song, in a lane right under its track.',
 					view: [0.035, 0.4, 0.56],
 				},
 			]}
@@ -218,8 +186,7 @@ const keep = [
 
 		<Story
 			id="piano-roll"
-			name="Piano roll"
-			title="Write parts that fit the song."
+			title="Piano roll"
 			tint="#e69f00"
 			images={[
 				{
@@ -236,17 +203,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Notes',
-					text: "Click to add a note, and drag to move it or change its length. Other tracks' notes show faintly behind, so you see what you're writing against.",
+					text: "Click to add one, and drag to move it or change its length. Other tracks' parts show faintly behind, so you see what you're writing against.",
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Keys and chords',
-					text: "Pick a key and its notes light up, along with the chord that's playing. A chord stamp adds a whole chord in one click.",
+					text: "Pick the song's key and its rows light up, as do the notes of whatever chord is playing. A stamp adds a whole chord with one click.",
 					view: [0.035, 0.1, 0.56],
 				},
 				{
 					title: 'Drum mode',
-					text: 'On a drum track, each row is one drum of the kit, with its name, and each note is a hit.',
+					text: 'On a drum track, each row is one drum of the kit, by name, and each note is a hit.',
 					view: [0, 0, 1],
 					image: 1,
 				},
@@ -256,8 +223,7 @@ const keep = [
 
 		<Story
 			id="mixer"
-			name="Mixer"
-			title="Every channel in plain sight."
+			title="Mixer"
 			tint="#56b4e9"
 			images={[
 				{
@@ -269,17 +235,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Strips',
-					text: 'Each track gets a strip that reads from top to bottom in the order the sound flows: instrument, effects, sends, pan and fader.',
+					text: 'Each track has one, read from top to bottom in the order the sound flows: instrument, effects, sends, pan and fader.',
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Buses and sends',
-					text: 'Turn a folder of tracks into a bus and mix them with one fader. Send any track to a shared reverb or delay.',
+					text: 'Turn a folder into a bus to mix its tracks with one fader, and send any track to a shared reverb or delay.',
 					view: [0.03, 0.12, 0.6],
 				},
 				{
 					title: 'Loudness',
-					text: 'The master shows how loud the whole song is, in LUFS, the measure streaming services use.',
+					text: "The master's meter reads in LUFS, the measure streaming services use.",
 					view: [0.62, 0.555, 0.38],
 				},
 			]}
@@ -289,7 +255,7 @@ const keep = [
 		<DeviceStrip />
 
 		<section class="more" aria-labelledby="more-title">
-			<h2 id="more-title" data-arrives>Everything else you need to finish a song.</h2>
+			<h2 id="more-title" class="sr-only">Recording, editing, sound packs and lessons</h2>
 			<ul class="cards">
 				{
 					more.map((item) => (
@@ -306,8 +272,7 @@ const keep = [
 		</section>
 
 		<section class="bring" aria-labelledby="bring-title">
-			<p class="kicker" data-arrives>Coming from another DAW</p>
-			<h2 id="bring-title" data-arrives>Bring what you already have.</h2>
+			<h2 id="bring-title" data-arrives>Coming from another DAW</h2>
 			<ul class="cards">
 				{
 					bring.map((item) => (
@@ -323,30 +288,20 @@ const keep = [
 			</ul>
 		</section>
 
-		<section class="band speed" aria-labelledby="speed-title" data-arrives>
-			<LucideIcon name="zap" class="band-icon" />
-			<h2 id="speed-title">Room for big projects.</h2>
+		<section class="speed" aria-labelledby="speed-title" data-arrives>
+			<h2 id="speed-title">Big projects</h2>
 			<p>
 				Phazite works a little ahead on the tracks you aren't playing, so a busy song can play at a short buffer. The
 				track you're playing still responds at once, and so does every fader, mute and solo.
 			</p>
-			<dl class="facts">
-				<div>
-					<dt>Freeze</dt>
-					<dd>a heavy track and it plays from a recording of itself, which frees its CPU. Unfreeze it to change it.</dd>
-				</div>
-				<div>
-					<dt>See the cost</dt>
-					<dd>of each track on its mixer strip while the song plays, so you know where your CPU goes.</dd>
-				</div>
-			</dl>
+			<p>
+				Freeze a heavy track and it plays from a recording of itself, which frees the CPU its devices took. Each mixer
+				strip shows what its track costs while the song plays.
+			</p>
 		</section>
 
 		<section class="keep" aria-labelledby="keep-title">
-			<h2 id="keep-title" data-arrives>Built so you don't lose work.</h2>
-			<p class="lede" data-arrives>
-				Phazite keeps a history of your song as you go, and keeps playing when a plug-in fails.
-			</p>
+			<h2 id="keep-title" data-arrives>Built so you don't lose work</h2>
 			<ul class="cards">
 				{
 					keep.map((item) => (
@@ -362,23 +317,21 @@ const keep = [
 			</ul>
 		</section>
 
-		<section class="get" aria-labelledby="get-title" data-arrives>
-			<h2 id="get-title">Try Phazite.</h2>
+		<section class="get" aria-label="Get Phazite" data-arrives>
 			<p>
-				It's in pre-alpha, so expect rough edges, and projects you save now may not open in later versions.{' '}
-				<a href={withBase('guide/faq/#whats-not-there-yet')}>See what isn't there yet.</a>
+				Phazite is in pre-alpha: expect rough edges, and projects you save now may not open in later versions.{' '}
+				<a href={withBase('guide/faq/#whats-not-there-yet')}>What isn't there yet</a>
 			</p>
 			<div class="actions">
 				<a class="pz-button primary" href={withBase('download/')}>
 					<LucideIcon name="download" />
 					{release ? 'Download for Windows' : 'Get Phazite'}
 				</a>
-				<a class="pz-button" href={withBase('guide/getting-started/')}>Read the guide</a>
 			</div>
 			<p class="help">
-				Found a bug, or missing something? <a href={`${repository}/issues`}>Open an issue</a>, see{' '}
-				<a href="https://github.com/users/august-byrne/projects/1">what's planned</a>, or{' '}
-				<a href={`${repository}/blob/main/CONTRIBUTING.md`}>help build it</a>.
+				To report a bug or ask for something, <a href={`${repository}/issues`}>open an issue</a>.{' '}
+				<a href="https://github.com/users/august-byrne/projects/1">The project board</a> shows what's planned, and{' '}
+				<a href={`${repository}/blob/main/CONTRIBUTING.md`}>Contributing</a> says how to help build it.
 			</p>
 		</section>
 	</div>
@@ -427,30 +380,11 @@ const keep = [
 		text-wrap: balance;
 	}
 
-	.kicker {
-		margin: 0 0 0.75rem;
-		color: var(--sl-color-text-accent);
-		font-size: var(--sl-text-sm);
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-align: center;
-		text-transform: uppercase;
-	}
-
-	.bring,
 	.more,
+	.bring,
+	.speed,
 	.keep {
 		margin-top: 8rem;
-	}
-
-	.lede {
-		max-width: 40rem;
-		margin: 1rem auto 0;
-		color: var(--pz-text);
-		font-size: var(--sl-text-lg);
-		line-height: 1.55;
-		text-align: center;
-		text-wrap: pretty;
 	}
 
 	.cards {
@@ -496,72 +430,17 @@ const keep = [
 		text-wrap: pretty;
 	}
 
-	/* A section of a few facts under a heading, in the middle of the page. */
-	.band {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		margin-top: 8rem;
+	.speed {
 		text-align: center;
 	}
 
-	.free {
-		margin-top: 4rem;
-	}
-
-	.band :global(.band-icon) {
-		width: 2rem;
-		height: 2rem;
-		margin-bottom: 1rem;
-		color: var(--sl-color-text-accent);
-	}
-
-	.band > p:not(.kicker) {
+	.speed p {
 		max-width: 40rem;
-		margin: 1rem 0 0;
+		margin: 1rem auto 0;
 		color: var(--pz-text);
 		font-size: var(--sl-text-lg);
 		line-height: 1.55;
 		text-wrap: pretty;
-	}
-
-	.facts {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-		gap: 1.5rem;
-		width: 100%;
-		margin: 3rem 0 0;
-	}
-
-	.facts div {
-		padding: 1.5rem;
-		border: 1px solid var(--pz-border);
-		border-radius: 1rem;
-		background: var(--pz-surface);
-		text-align: left;
-	}
-
-	.facts dt {
-		color: var(--pz-text-bright);
-		font-size: var(--sl-text-2xl);
-		font-weight: 700;
-		letter-spacing: -0.02em;
-	}
-
-	.facts dd {
-		margin: 0.375rem 0 0;
-		color: var(--pz-text);
-		line-height: 1.55;
-	}
-
-	.facts dd a {
-		color: var(--sl-color-text-accent);
-		white-space: nowrap;
-	}
-
-	/* Free's facts are short: names in the text's size, not the big figures of the other facts. */
-	.free .facts dt {
-		font-size: var(--sl-text-xl);
 	}
 
 	.get {
