@@ -37,12 +37,12 @@ const release = getRelease();
 		<div class="actions">
 			<a class="pz-button primary" href={withBase('download/')}>
 				<LucideIcon name="download" />
-				{release ? 'Download for Windows' : 'Get Phazite'}
+				{release ? 'Download' : 'Get Phazite'}
 			</a>
 			<a class="pz-button" href={withBase('guide/getting-started/')}>Read the guide</a>
 		</div>
 		<p class="status">
-			{release ? `Version ${release.version} · needs Windows 11, 64-bit` : 'No installer yet'}
+			{release ? `Version ${release.version}` : 'No installer yet'}
 		</p>
 	</div>
 	<div class="shot-frame" data-hero-shot>

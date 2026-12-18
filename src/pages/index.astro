@@ -4,7 +4,7 @@
 // it does every day, a chapter for each of its main parts, whose picture stays in view while the page scrolls through
 // what the part does (Story.astro, DeviceStrip.astro, src/scripts/home.ts), and the rest in short; what it brings to
 // bigger work; and last how it keeps work from being lost. Detail for power users (true peak, sidechains, SFZ) stays in
-// the guide.
+// the guide, and so do the systems it runs on: support is a given for those who can use it, not a selling point.
 // Each fact is said once on the page. A heading names what is under it and claims nothing the text then repeats; no
 // label sits over a heading, no line under a heading sums up the cards after it, and a card's text starts with what its
 // title doesn't say. A description says what a thing is for in general terms, with no examples, and no places on the
@@ -141,10 +141,10 @@ const keep = [
 	frontmatter={{
 		title: 'A free, open-source DAW',
 		description:
-			'Phazite is a free, open-source DAW for Windows, with instruments and effects built in. It plays your VST3 plug-ins, and you can use it for any music, including songs you sell.',
+			'Phazite is a free, open-source DAW with instruments and effects built in. It plays your VST3 plug-ins, and you can use it for any purpose, commercial or not.',
 		template: 'splash',
 		hero: {
-			title: 'A free DAW for Windows',
+			title: 'A free DAW',
 			tagline:
 				"Use Phazite for any purpose, commercial or not. There's no paid version, no subscription and no account, and its code is open source.",
 		},
@@ -323,7 +323,7 @@ const keep = [
 			<div class="actions">
 				<a class="pz-button primary" href={withBase('download/')}>
 					<LucideIcon name="download" />
-					{release ? 'Download for Windows' : 'Get Phazite'}
+					{release ? 'Download' : 'Get Phazite'}
 				</a>
 			</div>
 			<p class="help">

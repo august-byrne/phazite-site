@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Download page, for a musician first. At the top, how to get Phazite: the latest release's installer, as its update
 // file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Then the sound
-// packs and the other systems. Lower down, what fewer people need: installing for every user, updates, checking the
+// packs. Lower down, what fewer people need: installing for every user, updates, checking the
 // download, and building Phazite from its source. Each fact is said once (index.astro says how).
 import { Aside, Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
@@ -17,7 +17,7 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	frontmatter={{
 		title: 'Download',
 		description: release
-			? `Phazite ${release.version} for Windows: the installer, sound packs, and building it yourself.`
+			? `Phazite ${release.version}: the installer, sound packs, and building it yourself.`
 			: 'Phazite has no installer yet. How to hear when the first one is out, and how to build it yourself.',
 		editUrl: `https://github.com/august-byrne/phazite-site/edit/main/src/pages/download.astro`,
 		tableOfContents: false,
@@ -29,7 +29,7 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 				<div class="get pz-card not-content">
 					<div>
 						<p class="name">Phazite {release.version}</p>
-						<p class="details">Windows 11, 64-bit · {formatSize(release.size)}</p>
+						<p class="details">{formatSize(release.size)}</p>
 					</div>
 					<a class="pz-button primary" href={release.installer}>
 						<LucideIcon name="download" />
@@ -48,7 +48,7 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 			<>
 				<div class="get pz-card not-content">
 					<div>
-						<p class="name">Phazite for Windows</p>
+						<p class="name">Phazite</p>
 						<p class="details">No installer yet</p>
 					</div>
 					<a class="pz-button primary" href={repository}>
@@ -67,12 +67,6 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	<p>
 		Phazite offers them the first time it opens, and you can download more from inside it at any time. They're in the
 		public domain, so you can use them anywhere.
-	</p>
-
-	<h2>Linux and macOS</h2>
-	<p>
-		A Linux beta comes with the first releases. Phazite already builds and passes its tests there, so you can{' '}
-		<a href="#build-it-yourself">build it yourself</a>. macOS comes after version 1, with Audio Units.
 	</p>
 
 	{
@@ -102,9 +96,9 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 
 	<h2 id="build-it-yourself">Build it yourself</h2>
 	<p>
-		On Windows, you need Windows 11 (64-bit) and about 15 GB free. The README's <a href={`${repository}#try-it`}>Try it</a> has the
-		steps, and <a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, for Windows and
-		Linux, with fixes for when something goes wrong. Once its tools are set up, a build takes a few minutes.
+		You need about 15 GB free. The README's <a href={`${repository}#try-it`}>Try it</a> has the steps, and{' '}
+		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, with fixes for when
+		something goes wrong. Once its tools are set up, a build takes a few minutes.
 	</p>
 	<p>
 		The code is on <a href={repository}>GitHub</a> under the GNU Affero General Public License, version 3 or later{
