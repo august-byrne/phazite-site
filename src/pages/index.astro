@@ -8,7 +8,8 @@
 // Each fact is said once on the page. A heading names what is under it and claims nothing the text then repeats; no
 // label sits over a heading, no line under a heading sums up the cards after it, and a card's text starts with what its
 // title doesn't say. A description says what a thing is for in general terms, with no examples, and no places on the
-// screen, menu paths or counts, which change and which a user finds out in the app.
+// screen, menu paths or counts, which change and which a user finds out in the app. A fact is stated, not explained:
+// "Open source", never why it matters, which those who care already know.
 // The pictures (src/pictures) are painted by Phazite's tests (README.md says how), each in the app's dark theme and in
 // its light one, as the site's theme is. Each step's view is a place in its picture, so look at the page after the
 // pictures are painted anew, and commit both together.
@@ -57,7 +58,7 @@ const more = [
 	{
 		icon: 'library',
 		title: 'Sound packs',
-		text: 'Download more sounds from inside Phazite. They’re in the public domain, so you can use them anywhere.',
+		text: 'Download more sounds from inside Phazite. They’re in the public domain.',
 		href: withBase('guide/browser/'),
 	},
 	{
@@ -85,7 +86,7 @@ const bring = [
 	{
 		icon: 'layout-dashboard',
 		title: 'FL Studio’s workflow',
-		text: 'Each track holds its own instrument, effects and mixer channel, so there’s no channel rack to keep in sync.',
+		text: 'Each track holds its own instrument, effects and mixer channel. No channel rack.',
 		href: withBase('guide/faq/#im-coming-from-fl-studio-whats-different'),
 	},
 	{
@@ -141,12 +142,12 @@ const keep = [
 	frontmatter={{
 		title: 'A free, open-source DAW',
 		description:
-			'Phazite is a free, open-source DAW: a full studio for writing, recording and mixing music, with nothing locked behind an upgrade.',
+			'Phazite is a free, open-source DAW for professional music production: a complete studio for writing, recording and mixing.',
 		template: 'splash',
 		hero: {
-			title: 'Your next hit costs nothing.',
-			tagline:
-				"Phazite is a full studio for writing, recording and mixing music. Nothing is locked behind an upgrade, and what you make is yours to sell. It's open source, so no one can take it away.",
+			title: 'The new standard for pro production.',
+			// The facts at the end never break apart: they go to the next line together.
+			tagline: 'A complete studio for writing, recording and mixing. Free\u00a0forever.\u00a0Open\u00a0source.',
 		},
 		editUrl: false,
 	}}
@@ -204,7 +205,7 @@ const keep = [
 			steps={[
 				{
 					title: 'Notes',
-					text: 'Write parts and edit their timing, length and velocity, with the other tracks shown faintly for reference.',
+					text: 'Write parts and edit their timing, length and velocity, with the other tracks’ notes shown faintly.',
 					view: [0, 0, 1],
 				},
 				{
@@ -292,8 +293,8 @@ const keep = [
 		<section class="speed" aria-labelledby="speed-title" data-arrives>
 			<h2 id="speed-title">Big projects</h2>
 			<p>
-				Phazite renders the tracks you aren't playing a little ahead, so busy songs run at low latency while what you
-				play and mix still responds at once.
+				Tracks you aren't playing render a little ahead, keeping busy songs at low latency while what you play and mix
+				responds at once.
 			</p>
 			<p>Freeze heavy tracks to free their CPU, and see what each track costs while the song plays.</p>
 		</section>
