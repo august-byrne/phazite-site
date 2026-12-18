@@ -56,9 +56,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					</a>
 				</div>
 				<p>
-					On <a href={repository}>Phazite's GitHub page</a>, click <strong>Watch</strong>, choose <strong>Custom</strong>,
-					tick <strong>Releases</strong> and click <strong>Apply</strong>. You need a free GitHub account. If you're used
-					to developer tools, you can <a href="#build-it-yourself">build Phazite yourself</a> now.
+					GitHub then tells you when the first release is out. If you're used to developer tools, you can{' '}
+					<a href="#build-it-yourself">build Phazite yourself</a> now.
 				</p>
 			</>
 		)
@@ -66,10 +65,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 
 	<h2>Sound packs</h2>
 	<p>
-		<strong>Phazite Sounds</strong> (85 drums, loops and effects) and <strong>Phazite Grand Piano</strong> are in the public
-		domain, so you can use them in anything. Phazite offers them the first time it opens, and{' '}
-		<strong>Help > Phazite Sounds</strong> gets them later. More packs, with an upright piano, guitars, basses and strings,
-		install from <strong>Get More Plug-ins and Sound Packs...</strong> in the browser.
+		Phazite offers them the first time it opens, and you can download more from inside it at any time. They're in the
+		public domain, so you can use them anywhere.
 	</p>
 
 	<h2>Linux and macOS</h2>
@@ -86,14 +83,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					<li>
 						To install for every user of the PC, run the installer with <code>/ALLUSERS</code>.
 					</li>
-					<li>
-						<strong>Help > Check for Updates...</strong> finds a newer version and installs it when you say so.{' '}
-						<strong>Check for Updates When Phazite Opens</strong> checks each time.
-					</li>
-					<li>
-						Windows' <strong>Installed apps</strong> removes Phazite and leaves your projects, presets, sounds and
-						settings.
-					</li>
+					<li>Phazite can check for a newer version and install it when you say so.</li>
+					<li>Uninstalling Phazite leaves your projects, presets, sounds and settings.</li>
 					<li>
 						<a href={`${repository}/releases`}>Every release</a> is on GitHub, with its notes.
 					</li>

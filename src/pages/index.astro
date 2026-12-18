@@ -7,7 +7,8 @@
 // the guide.
 // Each fact is said once on the page. A heading names what is under it and claims nothing the text then repeats; no
 // label sits over a heading, no line under a heading sums up the cards after it, and a card's text starts with what its
-// title doesn't say.
+// title doesn't say. A description says what a thing is for in general terms, with no examples, and no places on the
+// screen, menu paths or counts, which change and which a user finds out in the app.
 // The pictures (src/pictures) are painted by Phazite's tests (README.md says how), each in the app's dark theme and in
 // its light one, as the site's theme is. Each step's view is a place in its picture, so look at the page after the
 // pictures are painted anew, and commit both together.
@@ -32,7 +33,7 @@ const more = [
 	{
 		icon: 'circle',
 		title: 'Record',
-		text: 'Play in from a MIDI keyboard or your computer keys, or record audio from your interface’s inputs, with a count-in and punch-in. Capture turns the notes you played in the last 30 seconds into a clip, even when nothing was recording.',
+		text: 'Lay down MIDI and audio takes with a count-in and punch-in. Capture turns notes you just played into a clip, even when you weren’t recording.',
 		href: withBase('guide/recording/'),
 	},
 	{
@@ -44,25 +45,25 @@ const more = [
 	{
 		icon: 'metronome',
 		title: 'Tempo changes',
-		text: 'Speed up, slow down or ramp anywhere along the song. Notes stay on their beats.',
+		text: 'Speed the song up or slow it down anywhere, at once or gradually.',
 		href: withBase('guide/playlist/#tempo-changes'),
 	},
 	{
 		icon: 'arrow-up-to-line',
 		title: 'Export',
-		text: 'Bounce the whole song, or each track to a file of its own, as WAV or FLAC.',
+		text: 'Render the song, or each track separately, to WAV or FLAC.',
 		href: withBase('guide/exporting/'),
 	},
 	{
 		icon: 'library',
 		title: 'Sound packs',
-		text: 'Drums, loops, effects and a concert grand piano download from inside Phazite, and more packs add guitars, basses and strings. They’re in the public domain, so you can use them in anything.',
+		text: 'Download more sounds from inside Phazite. They’re in the public domain, so you can use them anywhere.',
 		href: withBase('guide/browser/'),
 	},
 	{
 		icon: 'play',
-		title: 'Lessons',
-		text: 'Make a first beat, record, arrange, add effects or write chords one step at a time, or open an example song and take it apart. The bar along the bottom says what a click or a key will do.',
+		title: 'Getting started',
+		text: 'Follow step-by-step lessons, take example songs apart, and see what a click or a key will do wherever you point.',
 		href: withBase('guide/getting-started/'),
 	},
 ];
@@ -72,37 +73,37 @@ const bring = [
 	{
 		icon: 'app-window',
 		title: 'VST®3 plug-ins',
-		text: 'Phazite finds your instruments and effects and opens them in their own windows. It also lists free plug-ins and installs most of them for you.',
+		text: 'Use your own instruments and effects, and install free ones from inside Phazite.',
 		href: withBase('guide/browser/'),
 	},
 	{
 		icon: 'keyboard-music',
 		title: 'Audio and MIDI gear',
-		text: 'An audio interface with an ASIO® driver plays with the lowest latency. MIDI learn links any knob or fader on a controller to any control.',
+		text: 'Play at low latency through an audio interface with an ASIO® driver, and map any MIDI controller to any control.',
 		href: withBase('guide/recording/'),
 	},
 	{
 		icon: 'layout-dashboard',
 		title: 'FL Studio’s workflow',
-		text: 'There’s no channel rack: each track is one row in the playlist, one chain of devices and one mixer channel.',
+		text: 'Each track holds its own instrument, effects and mixer channel, so there’s no channel rack to keep in sync.',
 		href: withBase('guide/faq/#im-coming-from-fl-studio-whats-different'),
 	},
 	{
 		icon: 'mouse-pointer-2',
 		title: 'Shortcuts',
-		text: "Start with FL Studio's or Ableton Live's keys and change any of them. Ctrl+K finds every command by name.",
+		text: "Start from FL Studio's or Ableton Live's keys, or set your own. Any command can be found by name.",
 		href: withBase('guide/keyboard/'),
 	},
 	{
 		icon: 'file-music',
-		title: 'DAWproject',
-		text: 'Open a song from Bitwig Studio, Studio One or Cubase, and save yours to finish it there. MIDI files and audio drag straight in.',
+		title: 'Song files',
+		text: 'Open and save DAWproject, the format several DAWs share, and import MIDI and audio.',
 		href: withBase('guide/exporting/'),
 	},
 	{
 		icon: 'folder-open',
 		title: 'Sample folders',
-		text: 'Add yours to the browser and hear any sound before you use it.',
+		text: 'Add your own and preview any sound before you use it.',
 		href: withBase('guide/browser/'),
 	},
 ];
@@ -112,25 +113,25 @@ const keep = [
 	{
 		icon: 'rotate-ccw-clock',
 		title: 'Versions',
-		text: 'Save one whenever the song is worth keeping. See what changed since, go back to any of them, or hear an old mix next to the song while it plays.',
+		text: 'Keep the song as it is at any point, see what changed since, go back to any earlier state, and compare an old mix with the current one.',
 		href: withBase('guide/versions/'),
 	},
 	{
 		icon: 'git-branch',
 		title: 'Branches',
-		text: 'Try an idea, such as a radio edit or another chorus, beside the main song. Switch between them while it plays, and bring the best parts back.',
+		text: 'Try ideas on separate copies of a song, switch between them, and merge what works back in.',
 		href: withBase('guide/versions/#try-an-idea-on-a-branch'),
 	},
 	{
 		icon: 'clock',
 		title: 'Automatic saves',
-		text: 'Once a song has a name, Phazite keeps it saved as you work and puts a copy in its history every 10 minutes. After a crash, it offers to bring back what you hadn’t saved.',
+		text: 'Phazite keeps your project up to date on disk as you work, with regular copies in the song’s history. After a crash, it offers to restore your latest changes.',
 		href: withBase('guide/versions/#automatic-saves-a-history-without-asking'),
 	},
 	{
 		icon: 'audio-lines',
 		title: 'Plug-in crashes',
-		text: 'Each plug-in runs apart from Phazite. When one crashes or freezes, its slot says so and offers Reload, and the rest of the song plays on.',
+		text: 'Each plug-in runs separately from Phazite. If one fails, the rest of the song keeps playing, and you can reload it.',
 		href: withBase('guide/troubleshooting/#a-plug-in-crashed'),
 	},
 ];
@@ -145,7 +146,7 @@ const keep = [
 		hero: {
 			title: 'A free DAW for Windows',
 			tagline:
-				"Use Phazite for any music, including songs you sell. There's no paid version, no subscription and no account, and its code is open source.",
+				"Use Phazite for any purpose, commercial or not. There's no paid version, no subscription and no account, and its code is open source.",
 		},
 		editUrl: false,
 	}}
@@ -165,17 +166,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Arrange',
-					text: 'Drag sounds in from the browser, then cut, copy and move clips along the timeline. Folders keep related tracks together, such as a kit’s.',
+					text: 'Lay out the song as clips on a timeline, then cut, copy and move them. Folders group tracks that belong together.',
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Sections and chords',
-					text: 'Name the intro, the drop and the breakdown above the bar numbers. Under them, the chord lane holds the progression, or one of 40 common ones to start from.',
+					text: 'Mark out the song’s structure, and write its progression on a lane of its own or start from a common one.',
 					view: [0.035, 0.105, 0.56],
 				},
 				{
 					title: 'Automation',
-					text: 'Draw how a knob moves over the song, in a lane right under its track.',
+					text: 'Draw how any control changes over the course of the song.',
 					view: [0.035, 0.4, 0.56],
 				},
 			]}
@@ -203,17 +204,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Notes',
-					text: "Click to add one, and drag to move it or change its length. Other tracks' parts show faintly behind, so you see what you're writing against.",
+					text: 'Write parts and edit their timing, length and velocity, with the other tracks shown faintly for reference.',
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Keys and chords',
-					text: "Pick the song's key and its rows light up, as do the notes of whatever chord is playing. A stamp adds a whole chord with one click.",
+					text: 'See which notes fit the scale and the harmony at each moment, and write a whole chord in one go.',
 					view: [0.035, 0.1, 0.56],
 				},
 				{
 					title: 'Drum mode',
-					text: 'On a drum track, each row is one drum of the kit, by name, and each note is a hit.',
+					text: 'Program beats with each sound of the kit listed by name.',
 					view: [0, 0, 1],
 					image: 1,
 				},
@@ -235,17 +236,17 @@ const keep = [
 			steps={[
 				{
 					title: 'Strips',
-					text: 'Each track has one, read from top to bottom in the order the sound flows: instrument, effects, sends, pan and fader.',
+					text: 'Each track’s channel shows its whole signal path, from instrument through effects and sends to pan and volume.',
 					view: [0, 0, 1],
 				},
 				{
 					title: 'Buses and sends',
-					text: 'Turn a folder into a bus to mix its tracks with one fader, and send any track to a shared reverb or delay.',
+					text: 'Mix groups of tracks with one control, and share effects between tracks.',
 					view: [0.03, 0.12, 0.6],
 				},
 				{
 					title: 'Loudness',
-					text: "The master's meter reads in LUFS, the measure streaming services use.",
+					text: 'See how loud the song is in LUFS, the standard streaming services use.',
 					view: [0.62, 0.555, 0.38],
 				},
 			]}
@@ -291,13 +292,10 @@ const keep = [
 		<section class="speed" aria-labelledby="speed-title" data-arrives>
 			<h2 id="speed-title">Big projects</h2>
 			<p>
-				Phazite works a little ahead on the tracks you aren't playing, so a busy song can play at a short buffer. The
-				track you're playing still responds at once, and so does every fader, mute and solo.
+				Phazite renders the tracks you aren't playing a little ahead, so busy songs run at low latency while what you
+				play and mix still responds at once.
 			</p>
-			<p>
-				Freeze a heavy track and it plays from a recording of itself, which frees the CPU its devices took. Each mixer
-				strip shows what its track costs while the song plays.
-			</p>
+			<p>Freeze heavy tracks to free their CPU, and see what each track costs while the song plays.</p>
 		</section>
 
 		<section class="keep" aria-labelledby="keep-title">
