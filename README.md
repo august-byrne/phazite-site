@@ -24,11 +24,11 @@ This repository holds the rest: the home, Download, About, Licenses and notices,
 
 The home page's pictures of Phazite (`src/pictures/`: the window, the playlist, the piano roll, the mixer and each device, in the dark theme and in the light one, `-light`) are kept here, not copied from Phazite. The page's captions point at places in them (each step's `view` in `src/pages/index.astro`), so a picture and its places change in one commit; Phazite's history doesn't grow with every repaint; and the site is published without waiting for a change of Phazite's to reach its `main`.
 
-A test of Phazite's paints them, from its real window with its example songs. After a change to how Phazite looks, build its tests (its `docs/building.md`), then, in its repository:
+A test of Phazite's paints them, from its real window with its example songs. After a change to how Phazite looks, build its tests in the `windows-profile` preset (its `docs/building.md`; the mixer's picture shows the CPU's load, which a debug build multiplies), then, in its repository:
 
 ```powershell
 $env:PHAZITE_SITE_PICTURES = "<this repository>\src\pictures"
-build\windows-debug\phazite_tests_artefacts\Debug\phazite_tests.exe --test-suite=site-pictures --no-skip
+build\windows-profile\phazite_tests_artefacts\RelWithDebInfo\phazite_tests.exe --test-suite=site-pictures --no-skip
 ```
 
 Then look at the home page in both themes (`npm run dev`), move a step's `view` where its place in the picture moved, and commit the pictures with the page.
