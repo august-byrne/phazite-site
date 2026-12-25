@@ -1,9 +1,9 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Download page, for a musician first. At the top, how to get Phazite: the latest release's installer, as its update
-// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Then the sound
-// packs. Lower down, what fewer people need: installing for every user, updates, checking the
-// download, and building Phazite from its source. Each fact is said once (index.astro says how).
+// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Lower down,
+// what fewer people need: installing for every user, updates, checking the download, and building Phazite from its
+// source. It is written as the home page is (index.astro says how), but for the exact steps nobody could guess.
 import { Aside, Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import LucideIcon from '../components/LucideIcon.astro';
@@ -17,8 +17,8 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	frontmatter={{
 		title: 'Download',
 		description: release
-			? `Phazite ${release.version}: the installer, sound packs, and building it yourself.`
-			: 'Phazite has no installer yet. How to hear when the first one is out, and how to build it yourself.',
+			? `Download Phazite ${release.version} or build it yourself.`
+			: 'Hear when the first release is out or build Phazite yourself.',
 		editUrl: `https://github.com/august-byrne/phazite-site/edit/main/src/pages/download.astro`,
 		tableOfContents: false,
 	}}
@@ -37,12 +37,9 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					</a>
 				</div>
 				<p>
-					Open the file and follow its steps. It installs Phazite for you alone, without admin rights.{' '}
-					<a href={release.notes}>What's new in {release.version}</a>
+					Open the file and follow the steps. Phazite offers its free sound packs when it first opens.{' '}
+					<a href={release.notes}>What’s new in {release.version}</a>
 				</p>
-				<Aside type="caution" title="Pre-alpha">
-					Projects saved now may not open in later versions. Export what you want to keep as audio.
-				</Aside>
 			</>
 		) : (
 			<>
@@ -56,18 +53,15 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 					</a>
 				</div>
 				<p>
-					GitHub then tells you when the first release is out. If you're used to developer tools, you can{' '}
-					<a href="#build-it-yourself">build Phazite yourself</a> now.
+					Choose <strong>Watch &gt; Custom &gt; Releases</strong> on GitHub to hear when the first version is out.
 				</p>
 			</>
 		)
 	}
 
-	<h2>Sound packs</h2>
-	<p>
-		Phazite offers them the first time it opens, and you can download more from inside it at any time. They're in the
-		public domain.
-	</p>
+	<Aside type="caution" title="Pre-alpha">
+		Songs you save now may not open in later versions. Export the ones you want to keep as audio.
+	</Aside>
 
 	{
 		release && (
@@ -75,19 +69,20 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 				<h2>Installing and updating</h2>
 				<ul>
 					<li>
-						To install for every user of the PC, run the installer with <code>/ALLUSERS</code>.
+						Run the installer with <code>/ALLUSERS</code> to install Phazite for everyone on the PC. Without it you
+						don’t need admin rights.
 					</li>
-					<li>Phazite can check for a newer version and install it when you say so.</li>
-					<li>Uninstalling Phazite leaves your projects, presets, sounds and settings.</li>
+					<li>Phazite can look for updates and install them when you say so.</li>
+					<li>Your projects, presets and sounds stay when you uninstall Phazite.</li>
 					<li>
-						<a href={`${repository}/releases`}>Every release</a> is on GitHub, with its notes.
+						<a href={`${repository}/releases`}>Every release</a> is on GitHub with its source code.
 					</li>
 				</ul>
 
 				<h2>Check the download</h2>
 				<p>
-					In PowerShell, in the folder you downloaded it to, this prints <code>True</code> when the installer is the one
-					the release was built with:
+					Run this in PowerShell from the folder you downloaded to. It prints <code>True</code> if the installer is the
+					original.
 				</p>
 				<Code code={check} lang="powershell" />
 			</>
@@ -96,14 +91,9 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 
 	<h2 id="build-it-yourself">Build it yourself</h2>
 	<p>
-		You need about 15 GB free. The README's <a href={`${repository}#try-it`}>Try it</a> has the steps, and{' '}
-		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each one, with fixes for when
-		something goes wrong. Once its tools are set up, a build takes a few minutes.
-	</p>
-	<p>
-		The code is on <a href={repository}>GitHub</a> under the GNU Affero General Public License, version 3 or later{
-			release ? ', with each release tagged.' : '.'
-		}
+		Follow <a href={`${repository}#try-it`}>the steps in the README</a>. You need about 15 GB of free space.{' '}
+		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each step and covers common
+		problems.
 	</p>
 </StarlightPage>
 

@@ -15,28 +15,28 @@ const rows = [
 		kind: 'Instruments',
 		devices: [
 			['Synth', 'Builds sounds from wavetable oscillators and a filter.'],
-			['FM', 'Builds bright, changing tones with frequency modulation.'],
-			['Sampler', 'Plays a recording across the keys, whole, looped or in slices, or a complete sampled instrument.'],
-			['Drum Sampler', 'A kit of samples, one on each note, each shaped on its own.'],
+			['FM', 'Makes bright and metallic tones with frequency modulation.'],
+			['Sampler', 'Plays a recording across the keyboard.'],
+			['Drum Sampler', 'Turns your own samples into a drum kit.'],
 		],
 	},
 	{
 		kind: 'Effects',
 		devices: [
 			['EQ', 'Cuts or boosts frequencies to shape a sound’s tone.'],
-			['Compressor', 'Controls the difference between a sound’s loud and quiet parts.'],
-			['Multiband', 'Compresses separate frequency ranges, each on its own.'],
-			['Limiter', 'Raises the level of a mix without letting it clip.'],
-			['Saturator', 'Adds harmonics, from gentle warmth to heavy distortion.'],
-			['Filter', 'Removes high or low frequencies, and sweeps through them over time.'],
-			['Reverb', 'Places a sound in a space, simulated or recorded.'],
+			['Compressor', 'Evens out the loud and quiet parts of a sound.'],
+			['Multiband', 'Compresses each frequency range separately.'],
+			['Limiter', 'Makes a mix louder without letting it clip.'],
+			['Saturator', 'Adds warmth or heavy distortion.'],
+			['Filter', 'Sweeps a sound open or closed.'],
+			['Reverb', 'Places a sound in a real or imagined space.'],
 			['Delay', 'Repeats a sound in time with the song.'],
-			['Motion', 'Adds movement with chorus, flanger or phaser.'],
-			['Time', 'Slows, stutters and stops a sound in time with the song.'],
+			['Motion', 'Adds movement with a chorus, flanger or phaser.'],
+			['Time', 'Slows a sound down or makes it stutter.'],
 			['Age', 'Adds the wear of old records and tape.'],
 			['Stereo', 'Makes a sound wider or narrower.'],
-			['Vocoder', 'Makes one track’s sound speak with another track’s voice.'],
-			['Tuner', 'Shows which note you play and how far off pitch it is.'],
+			['Vocoder', 'Makes a synth speak with your voice.'],
+			['Tuner', 'Shows which note you play and how in tune it is.'],
 		],
 	},
 ].map((row) => ({
@@ -52,21 +52,13 @@ const rows = [
 		return { name, text, faces };
 	}),
 }));
-
-const instruments = rows[0].devices.length;
-const effects = rows[1].devices.length;
-// The heading counts them, so that it stays true when Phazite gets another.
-const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
-	'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
-const count = (n: number) => words[n] ?? String(n);
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 ---
 
 <section class="strip" id="devices" aria-labelledby="devices-title" data-strip>
 	<div class="stage">
 		<header class="head">
-			<h2 id="devices-title">{capital(count(instruments))} instruments and {count(effects)} effects</h2>
-			<p class="lede">They come with Phazite, and each has presets.</p>
+			<h2 id="devices-title">Built-in instruments and effects</h2>
+			<p class="lede">Start from a preset or shape your own sound.</p>
 		</header>
 		{
 			rows.map((row) => (
@@ -82,7 +74,7 @@ const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 										fallbackFormat="webp"
 										widths={[552, face.src.width]}
 										sizes="(min-width: 50em) 26rem, 80vw"
-										alt={`The ${device.name}'s editor in Phazite`}
+										alt={`Phazite's ${device.name} editor`}
 										loading="lazy"
 										decoding="async"
 									/>

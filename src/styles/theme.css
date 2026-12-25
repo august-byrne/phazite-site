@@ -171,23 +171,6 @@
 	height: 100%;
 }
 
-/* A word on its own pill: "Pre-alpha". */
-.pz-chip {
-	display: inline-block;
-	padding: 0.125rem 0.625rem;
-	border: 1px solid color-mix(in srgb, var(--pz-warning) 45%, transparent);
-	border-radius: 999px;
-	color: var(--pz-warning);
-	font-size: var(--sl-text-sm);
-	font-weight: 600;
-	text-decoration: none;
-}
-
-.pz-chip:hover {
-	border-color: var(--pz-warning);
-	color: var(--pz-warning);
-}
-
 /* A picture of the app comes in each of its themes (pz-dark, pz-light), and the site's theme shows its own. */
 :root:not([data-theme='light']) .pz-light,
 :root[data-theme='light'] .pz-dark {

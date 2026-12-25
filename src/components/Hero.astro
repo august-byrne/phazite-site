@@ -31,7 +31,6 @@ const release = getRelease();
 <div class="hero not-content" data-hero>
 	<div class="bars" aria-hidden="true"></div>
 	<div class="intro">
-		<a class="pz-chip" href={withBase('guide/faq/#what-does-pre-alpha-mean')}>Pre-alpha</a>
 		<h1 id="_top">{hero?.title}</h1>
 		<p class="tagline">{hero?.tagline}</p>
 		<div class="actions">
@@ -42,7 +41,9 @@ const release = getRelease();
 			<a class="pz-button" href={withBase('guide/getting-started/')}>Read the guide</a>
 		</div>
 		<p class="status">
-			{release ? `Version ${release.version}` : 'No installer yet'}
+			<a href={withBase('guide/faq/#what-does-pre-alpha-mean')}>Pre-alpha</a>{' · '}{
+				release ? `Version ${release.version}` : 'No installer yet'
+			}
 		</p>
 	</div>
 	<div class="shot-frame" data-hero-shot>
@@ -58,7 +59,7 @@ const release = getRelease();
 					fallbackFormat="webp"
 					widths={[720, 1080, 1440, 2160, 2560]}
 					sizes="(min-width: 84rem) 80rem, calc(100vw - 2rem)"
-					alt="Phazite with the House Groove example song: the browser on the left with Phazite's instruments, the whole song in the playlist with its sections, chord lane, a filter's automation and the playhead in the second drop, and the synth of the Chords track under it"
+					alt="Phazite's window with a song in the playlist and a synth open below it"
 					loading={face.theme === 'dark' ? 'eager' : 'lazy'}
 					fetchpriority={face.theme === 'dark' ? 'high' : 'auto'}
 				/>
@@ -105,7 +106,7 @@ const release = getRelease();
 	}
 
 	h1 {
-		margin: 1.25rem 0 0;
+		margin: 0;
 		color: var(--pz-text-bright);
 		font-size: clamp(2.5rem, 7.2vw, 5rem);
 		font-weight: 700;
@@ -135,6 +136,10 @@ const release = getRelease();
 		margin: 1rem 0 0;
 		color: var(--pz-text-muted);
 		font-size: var(--sl-text-sm);
+	}
+
+	.status a {
+		color: var(--pz-warning);
 	}
 
 	/* The picture, as wide as the window lets it be, wider than the page's text. */

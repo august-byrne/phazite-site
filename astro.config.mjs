@@ -21,7 +21,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'Phazite',
-			description: 'A free, open-source DAW for making beats and finishing songs.',
+			description: 'Phazite is a free and open-source DAW for writing, recording and mixing music.',
 			logo: { src: './src/generated/logo.svg', alt: '' },
 			favicon: '/favicon.svg',
 			social: [{ icon: 'github', label: 'Phazite on GitHub', href: 'https://github.com/august-byrne/Phazite' }],
