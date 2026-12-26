@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A listener's notes on a song (src/pages/listen.astro): kept in their browser and nowhere else, and written out as the
+// text they send.
+
+import { countBars, describeBar, formatTime, type Song } from './song';
+
+export interface Note {
+	id: string;
+	/** The bar it is about, from 1. */
+	bar: number;
+	text: string;
+	/** Who wrote it, if they said. */
+	name: string;
+	/** The version of the song it was written about, by its name. */
+	version: string;
+	/** When it was written, in milliseconds: notes at the same bar are in this order. */
+	made: number;
+}
+
+/** What the browser keeps under a name, or undefined where it keeps nothing. */
+export function readKept<T>(name: string): T | undefined {
+	try {
+		return (JSON.parse(localStorage.getItem(name) ?? 'null') as T | null) ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Keeps a value under a name, or, for undefined, takes what is there away. Says whether the browser did. */
+export function keep(name: string, value: unknown) {
+	try {
+		if (value === undefined) localStorage.removeItem(name);
+		else localStorage.setItem(name, JSON.stringify(value));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export class Notes {
+	/** Whether the browser keeps them. If not, they are gone once the page closes. */
+	areKept = true;
+	/** What the browser keeps them under. */
+	readonly keptAs: string;
+	private notes: Note[] = [];
+
+	constructor(songID: string) {
+		this.keptAs = `phazite-notes-${songID}`;
+		this.read();
+	}
+
+	/** All of them, in the song's order. */
+	getAll(): readonly Note[] {
+		return this.notes;
+	}
+
+	find(id: string) {
+		return this.notes.find((note) => note.id === id);
+	}
+
+	/** Adds a note, or writes a changed one over what it was. */
+	put(note: Note) {
+		this.change((notes) => [...notes.filter((other) => other.id !== note.id), note]);
+	}
+
+	remove(id: string) {
+		this.change((notes) => notes.filter((note) => note.id !== id));
+	}
+
+	/** Reads them again, as another tab with the song may have changed them. */
+	read() {
+		const kept = readKept<unknown>(this.keptAs);
+		if (Array.isArray(kept)) this.notes = sort(kept.filter(isNote));
+		else if (this.areKept) this.notes = [];
+	}
+
+	private change(change: (notes: Note[]) => Note[]) {
+		if (this.areKept) this.read();
+		this.notes = sort(change(this.notes));
+		this.areKept = keep(this.keptAs, this.notes);
+	}
+}
+
+/** The notes as text to send: what song and version they are about, then a line for each. */
+export function writeNotes(song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>, notes: readonly Note[]) {
+	const names = new Set(notes.map((note) => note.name));
+	const from = names.size === 1 && notes[0]?.name ? ` from ${notes[0].name}` : '';
+	const lines = notes.map((note) => {
+		const time = formatTime(song.bars[Math.min(note.bar, countBars(song)) - 1] ?? 0);
+		const who = !from && note.name ? `${note.name}: ` : '';
+		return `${describeBar(song, note.bar)} (${time}): ${who}${note.text}`;
+	});
+	return [`${song.title}, ${song.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
+}
+
+export function countNotes(count: number) {
+	return count === 1 ? '1 note' : `${count} notes`;
+}
+
+function sort(notes: Note[]) {
+	return notes.sort((a, b) => a.bar - b.bar || a.made - b.made);
+}
+
+function isNote(value: unknown): value is Note {
+	const note = value as Note | null;
+	return (
+		typeof note?.id === 'string' &&
+		Number.isInteger(note.bar) &&
+		note.bar >= 1 &&
+		typeof note.text === 'string' &&
+		typeof note.name === 'string' &&
+		typeof note.version === 'string' &&
+		typeof note.made === 'number'
+	);
+}

@@ -18,7 +18,7 @@ The Phazite repository stays the one source of what the site shows about the app
 
 Then it reads `phazite-update.json` from Phazite's latest release (the file Phazite's own update check reads) for the Download page: the installer's address, size and SHA-256. While there is no release, the page says how to build Phazite.
 
-This repository holds the rest: the home, Download, About, Licenses and notices, and missing-page pages (`src/pages/`, `src/content/docs/about.mdx`, `src/content/docs/licenses.mdx`), the components they share (`src/components/`), the home page's motion (`src/scripts/home.ts`) and its pictures of the app (`src/pictures/`, below), the theme (`src/styles/theme.css`, from the app's `DesignTokens.h`), and the plug-in that turns the guide's relative links into the site's or GitHub's (`src/plugins/guide-links.mjs`).
+This repository holds the rest: the home, Download, About, Licenses and notices, and missing-page pages (`src/pages/`, `src/content/docs/about.mdx`, `src/content/docs/licenses.mdx`), the components they share (`src/components/`), the home page's motion (`src/scripts/home.ts`) and its pictures of the app (`src/pictures/`, below), the listening page (`src/pages/listen.astro` and `src/listen/`, below), the theme (`src/styles/theme.css`, from the app's `DesignTokens.h`), and the plug-in that turns the guide's relative links into the site's or GitHub's (`src/plugins/guide-links.mjs`).
 
 ## The pictures of the app
 
@@ -32,6 +32,22 @@ build\windows-profile\phazite_tests_artefacts\RelWithDebInfo\phazite_tests.exe -
 ```
 
 Then look at the home page in both themes (`npm run dev`), move a step's `view` where its place in the picture moved, and commit the pictures with the page.
+
+## The listening page
+
+`/listen/` is a page to hear one version of a song on and leave notes at its bars, as a friend would open it from a link. Its song is House Groove, one of those that come with Phazite. The notes stay in the listener's browser, with a button that copies them, to send them. Nothing on the site leads to it yet, and it tells search engines not to list it.
+
+The song is two files in `src/listen/`: its sound, and what the page shows of it (its title, version, bars, sections and waveform: `song.ts` says what each is). To make them again, let a test of Phazite's write the song's mix, in its repository after a build of its tests:
+
+```sh
+PHAZITE_SONG_EXPORT=<an empty folder> PHAZITE_SONG=houseGroove build/linux-debug/phazite_tests_artefacts/Debug/phazite_tests --test-suite=song-export --no-skip
+```
+
+Then, here, with [ffmpeg](https://ffmpeg.org) on the PATH:
+
+```sh
+node scripts/listen-song.mjs "<that folder>/House Groove - mix.wav"
+```
 
 ## Building it
 

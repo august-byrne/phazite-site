@@ -1,0 +1,266 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A song laid out in rows of bars, as music on a page: a phone shows 16 bars in a row, a wider screen 32. Over the
+// waveform are its sections, in the app's colours for them, and the bars' numbers. The bar that plays holds the playhead,
+// which src/listen/player.ts moves; which bars have notes, src/listen/listen.ts says.
+import { countBars, getSectionAt, type Song } from './song';
+
+interface Props {
+	song: Song;
+}
+
+const { song } = Astro.props;
+const numBars = countBars(song);
+const levels = Buffer.from(song.waveform, 'base64');
+const slices = levels.length / numBars;
+const starts = new Map(song.sections.map((section) => [section.bar, section]));
+
+/** A bar's part of the waveform: its slices from left to right, as loud up as down. It ends where the next one begins. */
+function drawWave(bar: number) {
+	const first = (bar - 1) * slices;
+	const heights = Array.from({ length: slices + 1 }, (_, slice) => Math.max(1, Math.round((levels[first + slice] ?? 0) / 2.55)));
+	const upper = heights.map((height, slice) => `${slice} ${100 - height}`);
+	const lower = heights.map((height, slice) => `${slice} ${100 + height}`).reverse();
+	return `M${[...upper, ...lower].join('L')}Z`;
+}
+
+/** What is written over a bar, where rows are so long and a number stands at every so many bars. */
+function getLabel(bar: number, barsPerRow: number, every: number) {
+	const isRowStart = (bar - 1) % barsPerRow === 0;
+	// A section's name has room to be read: a number that would follow it closely gives way.
+	const isCrowded = Array.from({ length: every / 2 }, (_, back) => bar - 1 - back).some((before) => starts.has(before));
+	if (!starts.has(bar) && !isRowStart && ((bar - 1) % every !== 0 || isCrowded)) return undefined;
+	return { name: starts.has(bar) || isRowStart ? getSectionAt(song, bar)?.name : undefined, isCarried: !starts.has(bar) };
+}
+
+/** A bar's label for each width, with the room it has: how many bars there are to the next one, or to the row's end. */
+function getLabels(bar: number) {
+	return [
+		{ width: 'narrow', barsPerRow: 16, every: 8 },
+		{ width: 'wide', barsPerRow: 32, every: 4 },
+	].flatMap(({ width, barsPerRow, every }) => {
+		const label = getLabel(bar, barsPerRow, every);
+		if (!label) return [];
+		const isNext = (next: number) => next <= numBars && getLabel(next, barsPerRow, every);
+		let room = 1;
+		while ((bar - 1 + room) % barsPerRow !== 0 && !isNext(bar + room)) ++room;
+		// A single bar is too narrow for a number on a phone. Its band still shows where a section starts.
+		return room > 1 ? [{ ...label, width, room }] : [];
+	});
+}
+---
+
+<div class="bars" aria-hidden="true">
+	{
+		Array.from({ length: numBars }, (_, index) => index + 1).map((bar) => (
+			<div
+				class:list={['bar', { starts: starts.has(bar) }]}
+				data-bar={bar}
+				data-colour={getSectionAt(song, bar)?.colour}
+			>
+				{getLabels(bar).map(({ width, name, isCarried, room }) => (
+					<span class:list={['label', width, { carried: isCarried }]} style={`--room: ${room}`}>
+						{bar}
+						{name && <b>{name}</b>}
+					</span>
+				))}
+				<i class="band" />
+				<svg viewBox={`0 0 ${slices} 200`} preserveAspectRatio="none">
+					<path d={drawWave(bar)} />
+				</svg>
+				<i class="mark" />
+				{bar === 1 && (
+					<div class="playhead" id="playhead">
+						<svg viewBox={`0 0 ${slices} 200`} preserveAspectRatio="none">
+							<path d={drawWave(bar)} />
+						</svg>
+					</div>
+				)}
+			</div>
+		))
+	}
+</div>
+
+<style>
+	/* A section's colours, as the app's default look has them (Phazite's resources/design/porcelain-dark.tokens.json). */
+	.bar {
+		--section: #57b2cf;
+	}
+
+	[data-colour='orange'] {
+		--section: #d9963d;
+	}
+
+	[data-colour='bluishGreen'] {
+		--section: #4aa88a;
+	}
+
+	[data-colour='yellow'] {
+		--section: #d7c65c;
+	}
+
+	[data-colour='blue'] {
+		--section: #4a74c9;
+	}
+
+	[data-colour='vermilion'] {
+		--section: #cf5f45;
+	}
+
+	[data-colour='reddishPurple'] {
+		--section: #b979a6;
+	}
+
+	[data-colour='gray'] {
+		--section: #9da2a6;
+	}
+
+	.bars {
+		display: grid;
+		grid-template-columns: repeat(16, minmax(0, 1fr));
+		gap: 0.75rem 1px;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
+	.bar {
+		position: relative;
+		padding-top: 1.375rem;
+	}
+
+	.label {
+		position: absolute;
+		top: 0;
+		left: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 0.25rem;
+		width: calc(var(--room) * (100% + 1px) - 0.375rem);
+		height: 1.25rem;
+		overflow: hidden;
+		color: var(--pz-text-muted);
+		font-size: 0.8125rem;
+		line-height: 1.25rem;
+	}
+
+	/* A name without room for a few letters beside its number goes to a second line, which is out of sight. */
+	.label b {
+		flex: 1 1 2.25rem;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--pz-text-bright);
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.label.carried b {
+		color: inherit;
+		font-weight: 400;
+	}
+
+	.wide {
+		display: none;
+	}
+
+	.band {
+		display: block;
+		height: 3px;
+		margin-inline-end: -1px;
+		background: var(--section);
+	}
+
+	.starts .band {
+		margin-inline-start: 1px;
+		border-radius: 2px 0 0 2px;
+	}
+
+	svg {
+		display: block;
+		width: 100%;
+		height: 3rem;
+		margin-block: 0.25rem;
+		fill: var(--section);
+	}
+
+	.bar > svg {
+		opacity: 0.5;
+	}
+
+	.played > svg {
+		opacity: 1;
+	}
+
+	.playhead {
+		position: absolute;
+		inset: calc(1.375rem + 3px) 0 auto;
+	}
+
+	.playhead svg {
+		clip-path: inset(0 calc((1 - var(--part, 0)) * 100%) 0 0);
+	}
+
+	.playhead::after {
+		position: absolute;
+		inset-block: 0;
+		left: calc(var(--part, 0) * 100% - 1px);
+		width: 2px;
+		border-radius: 1px;
+		background: var(--pz-text-bright);
+		content: '';
+	}
+
+	.mark {
+		display: block;
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+	}
+
+	.noted .mark {
+		background: var(--pz-link);
+	}
+
+	/* The bar the note being written is about. */
+	.chosen .mark {
+		box-shadow: inset 0 0 0 2px var(--pz-link);
+	}
+
+	@media (width >= 45em) {
+		.bars {
+			grid-template-columns: repeat(32, minmax(0, 1fr));
+		}
+
+		.narrow {
+			display: none;
+		}
+
+		.wide {
+			display: flex;
+		}
+
+		svg {
+			height: 4.5rem;
+		}
+	}
+
+	/* A wash over that bar, and over the one under the pointer. */
+	.bar::before {
+		position: absolute;
+		inset: calc(1.375rem + 3px) 0 0.5rem;
+		content: '';
+	}
+
+	.chosen::before {
+		background: color-mix(in srgb, var(--pz-link) 30%, transparent);
+	}
+
+	@media (hover: hover) {
+		.bar:hover::before {
+			background: color-mix(in srgb, var(--pz-text-bright) 10%, transparent);
+		}
+	}
+</style>

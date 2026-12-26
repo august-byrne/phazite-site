@@ -1,0 +1,166 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A page to hear one version of a song on and leave notes at its bars, as a friend opens it from a link. The notes stay
+// in the listener's browser (src/listen/notes.ts). Its song is one Phazite comes with, whose files are in src/listen/;
+// README.md says how they are made. The page stands alone, without the site's menu and search, and no page of the site
+// leads to it, nor do search engines. What moves on it is src/listen/listen.ts's.
+import '@fontsource-variable/inter';
+import '../styles/theme.css';
+import '../listen/listen.css';
+import LucideIcon from '../components/LucideIcon.astro';
+import { withBase } from '../lib/site';
+import Bars from '../listen/Bars.astro';
+import file from '../listen/house-groove.json';
+import sound from '../listen/house-groove.mp3';
+import { countBars, describeBar, formatTime, getSectionAt, type Song } from '../listen/song';
+
+const song = file as Song;
+const { waveform, ...facts } = song;
+const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(song.version.date));
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width" />
+		<meta name="robots" content="noindex" />
+		<title>{song.title} | Phazite</title>
+		<meta name="description" content={`Hear ${song.title} and leave notes at its bars.`} />
+		<link rel="icon" href={withBase('favicon.svg')} type="image/svg+xml" />
+		{/* The theme the visitor picked on the site, or dark, as the rest of it (src/components/ThemeProvider.astro). */}
+		<script is:inline>
+			(() => {
+				let choice = null;
+				try {
+					choice = localStorage.getItem('starlight-theme');
+				} catch {}
+				const isLight = choice === 'light' || (choice === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+				document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+			})();
+		</script>
+	</head>
+	<body>
+		<header>
+			<a href={withBase('')}>
+				<img src={withBase('favicon.svg')} alt="" width="20" height="20" />
+				Phazite
+			</a>
+		</header>
+
+		<main>
+			<h1>{song.title}</h1>
+			<p class="version">{song.version.name} · {date}</p>
+
+			<div class="song">
+				<Bars song={song} />
+				{/* What the keyboard and a screen reader move through the song with; the rows are for the eye and the hand. */}
+				<input
+					id="place"
+					type="range"
+					min="1"
+					max={countBars(song)}
+					value="1"
+					aria-label="Bar"
+					aria-valuetext={describeBar(song, 1)}
+				/>
+			</div>
+
+			<p id="trouble" class="trouble" role="alert" hidden>
+				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
+			</p>
+
+			<p id="discarded" class="offer" hidden>Note not saved. <button type="button" class="link">Undo</button></p>
+
+			<form id="writing" class="writing" hidden>
+				<div class="where">
+					<label for="note-bar">Bar</label>
+					<button type="button" id="bar-back" class="pz-button" aria-label="One bar back">−</button>
+					<input id="note-bar" type="number" inputmode="numeric" min="1" max={countBars(song)} required />
+					<button type="button" id="bar-on" class="pz-button" aria-label="One bar on">+</button>
+					<output id="note-section" for="note-bar"></output>
+				</div>
+				<label class="field">
+					Note
+					<textarea id="note-text" rows="3" maxlength="2000" required></textarea>
+				</label>
+				<label class="field">
+					Your name
+					<input id="note-name" type="text" maxlength="60" autocomplete="nickname" />
+				</label>
+				<div class="actions">
+					<button type="submit" class="pz-button primary">Save note</button>
+					<button type="button" id="cancel" class="pz-button">Cancel</button>
+				</div>
+			</form>
+
+			<section class="notes" aria-labelledby="notes-title">
+				<div class="head">
+					<h2 id="notes-title">Notes</h2>
+					<button type="button" id="copy" class="pz-button" hidden>
+						<LucideIcon name="copy" />
+						<span>Copy notes</span>
+					</button>
+				</div>
+				<p id="hint" class="hint">Add a note while the song plays and it goes to the bar you hear.</p>
+				<ol id="notes"></ol>
+				<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Your notes as text" readonly hidden></textarea>
+			</section>
+		</main>
+
+		<footer>
+			<p>{song.title} is one of the songs that come with <a href={withBase('')}>Phazite</a>, a free and open-source DAW.</p>
+		</footer>
+
+		<p id="message" class="unseen" role="status"></p>
+
+		<div class="dock">
+			<div class="transport">
+				<button type="button" id="play" class="play" aria-label="Play">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path class="icon-play" d="M8 5.2v13.6L19 12z"></path>
+						<path class="icon-pause" d="M7.5 5.5v13M16.5 5.5v13"></path>
+					</svg>
+				</button>
+				<div class="readout">
+					<strong id="bar">Bar 1</strong>
+					<span id="section">{getSectionAt(song, 1)?.name}</span>
+					<span class="dot">·</span>
+					<span id="time">0:00</span>
+					<span class="whole">/ {formatTime(song.seconds)}</span>
+				</div>
+				<button type="button" id="add" class="pz-button">
+					<LucideIcon name="message-square" />
+					Add note
+				</button>
+			</div>
+		</div>
+
+		<audio id="sound" src={sound} preload="metadata"></audio>
+		<noscript><style>.dock, .notes { display: none; }</style><audio src={sound} controls></audio></noscript>
+
+		<template id="note">
+			<li class="note" tabindex="-1">
+				<button type="button" class="at">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>
+					<span class="place"></span>
+				</button>
+				<p class="text"></p>
+				<div class="foot">
+					<span class="name"></span>
+					<button type="button" class="link edit">Edit</button>
+					<button type="button" class="link delete">Delete</button>
+				</div>
+			</li>
+		</template>
+
+		<template id="note-removed">
+			<li class="offer">Note deleted. <button type="button" class="link">Undo</button></li>
+		</template>
+
+		<script is:inline type="application/json" id="song" set:html={JSON.stringify(facts).replaceAll('<', '\\u003c')} />
+		<script>
+			import '../listen/listen';
+		</script>
+	</body>
+</html>

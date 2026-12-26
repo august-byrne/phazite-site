@@ -1,0 +1,109 @@
+{
+	"id": "house-groove",
+	"title": "House Groove",
+	"version": {
+		"name": "First mix",
+		"date": "2026-12-26"
+	},
+	"seconds": 124.614,
+	"bars": [
+		0,
+		1.9355,
+		3.871,
+		5.8065,
+		7.7419,
+		9.6774,
+		11.6129,
+		13.5484,
+		15.4839,
+		17.4194,
+		19.3548,
+		21.2903,
+		23.2258,
+		25.1613,
+		27.0968,
+		29.0323,
+		30.9677,
+		32.9032,
+		34.8387,
+		36.7742,
+		38.7097,
+		40.6452,
+		42.5806,
+		44.5161,
+		46.4516,
+		48.3871,
+		50.3226,
+		52.2581,
+		54.1935,
+		56.129,
+		58.0645,
+		60,
+		61.9355,
+		63.871,
+		65.8065,
+		67.7419,
+		69.6774,
+		71.6129,
+		73.5484,
+		75.4839,
+		77.4194,
+		79.3548,
+		81.2903,
+		83.2258,
+		85.1613,
+		87.0968,
+		89.0323,
+		90.9677,
+		92.9032,
+		94.8387,
+		96.7742,
+		98.7097,
+		100.6452,
+		102.5806,
+		104.5161,
+		106.4516,
+		108.3871,
+		110.3226,
+		112.2581,
+		114.1935,
+		116.129,
+		118.0645,
+		120,
+		121.9355,
+		123.871
+	],
+	"sections": [
+		{
+			"name": "Intro",
+			"bar": 1,
+			"colour": "gray"
+		},
+		{
+			"name": "Build-up",
+			"bar": 9,
+			"colour": "yellow"
+		},
+		{
+			"name": "Drop",
+			"bar": 17,
+			"colour": "vermilion"
+		},
+		{
+			"name": "Breakdown",
+			"bar": 33,
+			"colour": "reddishPurple"
+		},
+		{
+			"name": "Drop 2",
+			"bar": 41,
+			"colour": "vermilion"
+		},
+		{
+			"name": "Outro",
+			"bar": 57,
+			"colour": "gray"
+		}
+	],
+	"waveform": "/6+PcFQoJCzjtpBvUyglK+23kXBTKSct4raQb1MoJSvtt5FwUyknLeK2kG9TKCUr7beRcFMpJy3itpBvUyglK+23kXBTKSct4raQb1MoJivttpFwUyknLeK2kG9TKCUr7baRcFMpJy3itpBvUyglK+23kXBTKSct4raQb1MoJSvst5JwWSkoLeC2kW9aKCcr67eScFopKC3gtpFvWCgnK+u3knBZKSgt4LaRb1ooJyvrt5JwWikoLeC2kW9YKCcr67eScFkpKC3gtpFvWignK+y3knBaKSgt4LaRb1goJyvst5JwWSkoLeC1kW9aKCcr7LeScFopKC3gtZFvWignK+q2kXBoOCwzy6yLb3NDNjTjtpFwZEAvMdCui29tQDI147eRcWBANDbVsY5xcT41NeO4kXNtQzI41rGOcnFEOz7iupR0cUk5PcKpj3psRUU/5L2ZeXZWPVLetJODeFVIUN+7n4B9YUpF2LSWf3ZVRErfwZ9/cldQUNy8l4JfTFNZz66egYtdXVLDs56HiFFLXMyzmoqBYU1U17yagn1XVlvMrJh+iGNiWNC2nYeQblJdxbCak4dgXlfGsaaHilheVX9Yh2F9RIduiV2KW4tfhl6bYZFgiUqQVY1TkGCfVIhdlmiUZpxgimaNZaJYhl2IYZBYjFuXaJJXiFaXaZBdnGDUuJV9kmdSP9mzjm+cW08347eUcYRgRjTRro9to1g9MeK3lHKPUlYzyqyMb5ZEUS/muJVxgXBDNL2mjG2eR0Uw5bmVcYdjRjPLq4xul19RM+a3lXGgXEgz2K+PbZBcPTLTsJJxk15JMsCni22aVkox57iVcXZgVTTIqo5sh0hzTOG3lXKMb0c31bGOb5xjUzPmuJVyh1tGNd2zkW6eY0Mx57iUcpFOUjLRr41ulj9OMeW4lXJ+dEQ017GPbZ9BQDLluZRxgWVNM86ujG+SYE025raUcZlWSDHJq45tl18/MtavknGUW0Yzw6mLbptNRzLlt5Vxc19SM8WojW2dT3lO4biUcYpwSTLCqItunGBTMeW4lXGHYkg01bCPbZZpQjLkuJRxi0lMNcmsjG+dRlAy5riVcoNqQDPcsZBulTw+MOe4lHKCZkszyquMbpReUDXntpRxnFJJMtqwkG2OXkAy6biUcpRiQzjKq4xumEpHL+W4lXF0WVIzwaeMbJRMc03kt5RxjW9GOMytjG+aXE0w5riVcoRhRzXcs5Bui18/MeO4lHKBRk8yz66Nb5tFTTDlt5Vyf29CM9yykG2VQ0Ew57iUcoRhSzTPrY1vm19NNei3lXGhW0ky2bGPbYtbQDPgtZRykGRKNMSoi26XUEox57aVcW5aUjOvn4psnkp2TicfICZEJi8rOUI7R1U1Szo+TkZFYElJRDtJTD1OMy49QUM2NF9INTlDUz9IZ09RTkxFRD1kRTRAR1JEP1ZCMz89QDctQz07NDlJU1FdRUtHO0M5Sl5XSzxDPjdJc0kwOj83NzddPi8wLDtQPn1JPT5MRDU5gjkwMzxHOzBMRTdFdEIzQWk0PDl3SEI8WDxAQXQ+PUBxPDA2ej42RoRaTT16QS8vh0kuM4pRM0CPUVFcgFdKNolGVEaDS0xMhk5AVIdNgVGMSIdVjmF6X4RXiWWFW4ZXjE2KU5BijV+PYIBiiV6EWKNfj2GRYYppg1tyYpxjlmKfWJpyjHaWapFnhXHJrpd6k3BcPdq0kXSiZVIz4baUcolhRzXJqo1umWFDM+e5lHKTTlA11bCNb5JFUDHluJVygmxDM86uj26UPkAz4beUc4VqSzfSro1vmGJNNOa3lHKeWEkyzq6PbpJbPzTUr5Jxi2RJNd2yjm+fUksw5raVcnddUjTZsZBunlJ4T9GvknGKdUs01rGOb5haTzPkt5Vygl1INtOvj26aZkQx5biVco5KTTTQro1voEVQMuW3lXKGcUM0yaqObZ9JRDHluJRyjGtJNtuxjm+ZYU4z5beVcpxVSTTZsZBukV1AM9WwknKQYUc01LCNb5xTSTHkt5Vyd1pTNdyykG6aS3NO5LeVcolxUDXYs45wqGlUMeW4lXOMYEk2yauObpxkRDDmuJRykkFMNtiyjnCbRE4x5reVcnlxRTPRr49unUdCMee4lHKEZEo2x6qMb5NdUDTot5Vyn1VIM8ysjm2TYj803LOSco1aRTXOrY1vp0lGNOS3lXJ1YlM03bKRbolAbkzluJVyi3BJM9CvjW+cYE8y5reVcn9cSTbWsY9ukF1BMua4lXKTTE822LKOcJdETzHkuJVye3JDMtuzkG6eTEMz47iUcotkRjfbso1vlF9ONea4lXKdWEk11rCPbo9gPzHhtZRylGdINcqrjG+UWEgx5riVcnFcUzXZsZBumUp2TuK1kXBaMC8z3LSPbVkpKCzqtpFwWSkoLd+1kG5aKCcr67eScFkpKC3gtZFvWignK+y3knBaKSgt4LWRb1ooJyvst5JwWSkoLeC2kW9aKCcr7LeScFYpKC3gtpFvWignK+u3knBZKSgt4LaRb1koJyvrt5JwWikoLeC2kW9YKCcr7beRcFMpJy3itpBvUyglK+23kXBTKSct4raQb1MoJSvtt5FwUyknLeK2kG9TKCUr7beRcFMpJy3itpBvUyglK+23kXBTKSct4raQb1MoJSvtt5FwUyknLeK2kG9TKCUr7beRcFMpJy3itpBvUyglK+23kXBTKSct4raQb1MoJSs="
+}
