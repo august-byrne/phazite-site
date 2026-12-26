@@ -105,6 +105,11 @@
 	display: none;
 }
 
+/* A group in the sidebar made from a folder of the guide has the folder's name (devices): with a capital, as the pages. */
+.sidebar-content details details .group-label {
+	text-transform: capitalize;
+}
+
 /* What is selected, as the app's lists show it: a wash of the accent behind bright text. */
 .sidebar-content a[aria-current='page'],
 .sidebar-content a[aria-current='page']:hover,
