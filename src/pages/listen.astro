@@ -23,7 +23,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width" />
+		<meta name="viewport" content="width=device-width, viewport-fit=cover" />
 		<meta name="robots" content="noindex" />
 		<title>{song.title} | Phazite</title>
 		<meta name="description" content={`Hear ${song.title} and leave notes at its bars.`} />
@@ -60,17 +60,14 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 					type="range"
 					min="1"
 					max={countBars(song)}
+					step="1"
 					value="1"
 					aria-label="Bar"
 					aria-valuetext={describeBar(song, 1)}
 				/>
 			</div>
 
-			<p id="trouble" class="trouble" role="alert" hidden>
-				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
-			</p>
-
-			<p id="discarded" class="offer" hidden>Note not saved. <button type="button" class="link">Undo</button></p>
+			<p id="discarded" class="offer" hidden><span></span> <button type="button" class="link">Undo</button></p>
 
 			<form id="writing" class="writing" hidden>
 				<div class="where">
@@ -78,7 +75,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 					<button type="button" id="bar-back" class="pz-button" aria-label="One bar back">−</button>
 					<input id="note-bar" type="number" inputmode="numeric" min="1" max={countBars(song)} required />
 					<button type="button" id="bar-on" class="pz-button" aria-label="One bar on">+</button>
-					<output id="note-section" for="note-bar"></output>
+					<span id="note-section"></span>
 				</div>
 				<label class="field">
 					Note
@@ -109,12 +106,15 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 		</main>
 
 		<footer>
-			<p>{song.title} is one of the songs that come with <a href={withBase('')}>Phazite</a>, a free and open-source DAW.</p>
+			<p>{song.title} comes with <a href={withBase('')}>Phazite</a>. Phazite is a free and open-source DAW.</p>
 		</footer>
 
 		<p id="message" class="unseen" role="status"></p>
 
 		<div class="dock">
+			<p id="trouble" class="trouble" role="alert" hidden>
+				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
+			</p>
 			<div class="transport">
 				<button type="button" id="play" class="play" aria-label="Play">
 					<svg viewBox="0 0 24 24" aria-hidden="true">

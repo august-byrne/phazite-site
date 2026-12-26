@@ -54,7 +54,7 @@ export class Notes {
 		return this.notes;
 	}
 
-	find(id: string) {
+	find(id: string | undefined) {
 		return this.notes.find((note) => note.id === id);
 	}
 
@@ -67,28 +67,30 @@ export class Notes {
 		this.change((notes) => notes.filter((note) => note.id !== id));
 	}
 
-	/** Reads them again, as another tab with the song may have changed them. */
+	/** Reads them again, as another tab with the song may have changed them. Those the browser didn't keep stay. */
 	read() {
 		const kept = readKept<unknown>(this.keptAs);
-		if (Array.isArray(kept)) this.notes = sort(kept.filter(isNote));
-		else if (this.areKept) this.notes = [];
+		const own = this.areKept ? [] : this.notes;
+		const others = Array.isArray(kept) ? kept.filter(isNote) : [];
+		this.notes = sort([...own, ...others.filter((other) => !own.some((note) => note.id === other.id))]);
 	}
 
 	private change(change: (notes: Note[]) => Note[]) {
-		if (this.areKept) this.read();
+		this.read();
 		this.notes = sort(change(this.notes));
 		this.areKept = keep(this.keptAs, this.notes);
 	}
 }
 
-/** The notes as text to send: what song and version they are about, then a line for each. */
+/** The notes as text to send: what song and version they are about, then a line for each, with its version if another. */
 export function writeNotes(song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>, notes: readonly Note[]) {
 	const names = new Set(notes.map((note) => note.name));
 	const from = names.size === 1 && notes[0]?.name ? ` from ${notes[0].name}` : '';
 	const lines = notes.map((note) => {
 		const time = formatTime(song.bars[Math.min(note.bar, countBars(song)) - 1] ?? 0);
+		const version = note.version === song.version.name ? '' : `, ${note.version}`;
 		const who = !from && note.name ? `${note.name}: ` : '';
-		return `${describeBar(song, note.bar)} (${time}): ${who}${note.text}`;
+		return `${describeBar(song, note.bar)} (${time}${version}): ${who}${note.text}`;
 	});
 	return [`${song.title}, ${song.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
 }

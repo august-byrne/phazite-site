@@ -42,9 +42,9 @@ export function countBars(song: Pick<Song, 'bars'>) {
 
 /** The bar a moment is in, from 1. What rings on after the last bar is still in it. */
 export function getBarAt(song: Pick<Song, 'bars'>, seconds: number) {
-	// A player that was sent to a bar's start may say it is a hair before it.
-	const next = song.bars.findIndex((start) => start > seconds + 0.01);
-	return next < 1 ? countBars(song) : Math.min(next, countBars(song));
+	// A browser sent to a bar's start may go to a frame of the MP3 (26 ms) before it.
+	const next = song.bars.findIndex((start) => start > seconds + 0.03);
+	return next === -1 ? countBars(song) : Math.min(Math.max(next, 1), countBars(song));
 }
 
 export function getSectionAt(song: Pick<Song, 'sections'>, bar: number) {

@@ -23,16 +23,20 @@ export class Player {
 	bar = 0;
 	/** Called when that is another one. */
 	onBar = () => {};
-	/** Called when the listener starts or stops the song. */
-	onPress = () => {};
+	/** Called when the song starts, with a press here or, say, on a headset. */
+	onPlay = () => {};
 
 	private readonly bars = [...document.querySelectorAll<HTMLElement>('.bar')];
 	/** Where to go, in seconds, once the browser can. */
 	private next: number | undefined;
+	/** Where the browser said that it waits for more of the sound, until it plays on from there. */
+	private stuckAt: number | undefined;
 	private frame = 0;
-	/** The whole file on its way, and whether it is what plays: takeWhole(). */
-	private taking: Promise<void> | undefined;
+	/** Whether the whole file is on its way, and whether it is what plays: takeWhole(). */
+	private isTaking = false;
 	private isWhole = false;
+	/** Whether the song plays once that file is here. */
+	private goesOn = false;
 
 	constructor(private readonly song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>) {
 		button.addEventListener('click', () => this.press());
@@ -44,25 +48,29 @@ export class Player {
 		// Space plays and stops, but where it already presses or types something.
 		document.addEventListener('keydown', (event) => {
 			const isTaken = (event.target as Element).closest?.('button, a, textarea, input:not(#place)');
-			if (event.key !== ' ' || event.repeat || isTaken) return;
+			if (event.key !== ' ' || isTaken) return;
 			event.preventDefault();
-			this.press();
+			if (!event.repeat) this.press();
 		});
 
 		for (const event of ['play', 'pause', 'timeupdate', 'seeking'] as const)
 			sound.addEventListener(event, () => this.show());
-		sound.addEventListener('waiting', () => button.classList.add('waiting'));
-		for (const event of ['playing', 'pause'] as const)
-			sound.addEventListener(event, () => button.classList.remove('waiting'));
-
-		sound.addEventListener('loadedmetadata', () => this.arrive());
+		sound.addEventListener('waiting', () => (this.stuckAt = sound.currentTime));
+		sound.addEventListener('play', () => this.onPlay());
+		sound.addEventListener('loadedmetadata', () => {
+			const { goesOn } = this;
+			this.goesOn = false;
+			// First where it goes, then on from there: WebKit may end a song that is sent on as it starts.
+			this.arrive();
+			if (goesOn) this.play();
+		});
 		sound.addEventListener('error', () => this.recover());
 		find('#retry').addEventListener('click', () => {
 			this.play();
 			button.focus();
 		});
-		// The sound may have failed before this ran.
-		if (sound.error) this.recover();
+		// It may have failed before this ran.
+		this.recover();
 
 		if ('mediaSession' in navigator)
 			navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.version.name });
@@ -70,10 +78,11 @@ export class Player {
 	}
 
 	get isPlaying() {
-		return !sound.paused;
+		return !sound.paused || this.goesOn;
 	}
 
 	play() {
+		this.onPlay();
 		// After trouble, from the start: its file again.
 		if (!trouble.hidden) {
 			trouble.hidden = true;
@@ -81,11 +90,14 @@ export class Player {
 			this.isWhole = false;
 			sound.src = source;
 		}
+		if (this.isComing) this.goesOn = true;
 		// A browser that refuses leaves the button at Play; what goes wrong with the sound, its error event tells.
-		sound.play().catch(() => this.show());
+		else sound.play().catch(() => this.show());
+		this.show();
 	}
 
 	pause() {
+		this.goesOn = false;
 		sound.pause();
 		this.show();
 	}
@@ -98,15 +110,14 @@ export class Player {
 	}
 
 	private arrive() {
-		if (this.next === undefined || this.taking || sound.readyState === 0) return;
+		if (this.next === undefined || this.isTaking || sound.readyState === 0 || !trouble.hidden) return;
 		sound.currentTime = this.next;
 		// A browser that can't go there stays where it is.
 		if (this.isWhole || Math.abs(sound.currentTime - this.next) < 0.5) this.next = undefined;
-		else this.takeWhole().catch(() => (this.next = undefined));
+		else this.takeWhole();
 	}
 
 	private press() {
-		this.onPress();
 		if (this.isPlaying) this.pause();
 		else this.play();
 	}
@@ -121,6 +132,10 @@ export class Player {
 		if (this.isPlaying) this.frame = requestAnimationFrame(() => this.show());
 
 		button.classList.toggle('playing', this.isPlaying);
+		// By its time: after a jump WebKit doesn't say that it plays on.
+		if (sound.currentTime !== this.stuckAt) this.stuckAt = undefined;
+		const isWaiting = this.next !== undefined || this.stuckAt !== undefined;
+		button.classList.toggle('waiting', this.isPlaying && isWaiting);
 		setLabel(button, this.isPlaying ? 'Pause' : 'Play');
 
 		const seconds = this.getSeconds();
@@ -151,31 +166,42 @@ export class Player {
 		this.onBar();
 	}
 
+	/** Tries once more, with the whole file, if the sound failed. */
 	private recover() {
-		const say = () => {
-			this.pause();
-			trouble.hidden = false;
-		};
-		if (this.isWhole) say();
-		else this.takeWhole().catch(say);
+		if (!sound.error) return;
+		if (this.isWhole) this.fail();
+		else this.takeWhole();
+	}
+
+	private fail() {
+		this.pause();
+		trouble.hidden = false;
+	}
+
+	/** Whether the whole file is still on its way, or only just here. */
+	private get isComing() {
+		return this.isTaking || (this.isWhole && sound.readyState === 0);
 	}
 
 	/**
-	 * Takes the sound's whole file first and plays that copy: some servers can't send a part of a file, and from those
-	 * Safari plays nothing and the other browsers can't go to a bar.
+	 * Takes the sound's whole file first and plays that copy, the song waiting meanwhile: some servers can't send a part of
+	 * a file, and from those Safari plays nothing and the other browsers can't go to a bar.
 	 */
-	private takeWhole() {
-		const take = async () => {
+	private async takeWhole() {
+		if (this.isTaking) return;
+		this.isTaking = true;
+		this.next ??= sound.currentTime;
+		this.goesOn = this.isPlaying;
+		sound.pause();
+		try {
 			const response = await fetch(source);
 			if (!response.ok) throw new Error(`The song's file answered ${response.status}.`);
-			const file = await response.blob();
-			const wasPlaying = this.isPlaying;
-			this.next ??= sound.currentTime;
+			sound.src = URL.createObjectURL(await response.blob());
 			this.isWhole = true;
-			sound.src = URL.createObjectURL(file);
-			if (wasPlaying) this.play();
-		};
-		return (this.taking ??= take().finally(() => (this.taking = undefined)));
+		} catch {
+			this.fail();
+		}
+		this.isTaking = false;
 	}
 }
 

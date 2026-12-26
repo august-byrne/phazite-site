@@ -23,8 +23,8 @@ const nameField = find<HTMLInputElement>('#note-name');
 const discarded = find('#discarded');
 
 let writing: Draft | undefined;
-let thrownAway: Draft | undefined; // a draft that was cancelled, or left for another, which can be had back
-let removed: Note | undefined; // a note that was deleted, which can be had back
+let thrownAway: Draft | undefined; // the draft that was cancelled last, which can be had back
+let removed: Note | undefined; // the note that was deleted last, which can be had back until another is saved
 let goesOn = false; // whether the song played when the listener began to write
 
 //==============================================================================
@@ -38,6 +38,7 @@ function showNotes() {
 	const shown = removed ? [...all, removed].sort((a, b) => a.bar - b.bar || a.made - b.made) : all;
 	list.replaceChildren(...shown.map((note) => (note === removed ? makeRemovedItem(note) : makeItem(note))));
 	placeForm();
+	showDiscarded();
 
 	document.querySelectorAll<HTMLElement>('.bar').forEach((element) => {
 		element.classList.toggle('noted', all.some((note) => String(note.bar) === element.dataset.bar));
@@ -48,26 +49,34 @@ function showNotes() {
 		all.length === 0
 			? 'Add a note while the song plays and it goes to the bar you hear.'
 			: notes.areKept
-				? 'Your notes stay in this browser. Copy them to send them.'
+				? 'Your notes are only in this browser. Copy them to send them.'
 				: 'Your notes are gone once this page closes. Copy them to keep them.';
 	showHeard();
 }
 
 function makeItem(note: Note) {
 	const item = clone('#note');
+	const place = describeBar(song, note.bar);
+	const version = note.version === song.version.name ? '' : note.version;
 	item.id = `note-${note.id}`;
 	item.dataset.bar = String(note.bar);
-	find('.place', item).textContent = describeBar(song, note.bar);
+	find('.place', item).textContent = place;
 	find('.text', item).textContent = note.text;
-	find('.name', item).textContent = note.name;
-	find('.at', item).addEventListener('click', () => {
+	find('.name', item).textContent = [note.name, version].filter(Boolean).join(' · ');
+	const play = find('.at', item);
+	play.ariaLabel = `Play from ${place}`;
+	play.addEventListener('click', () => {
 		player.goTo(note.bar);
 		player.play();
 	});
-	find('.edit', item).addEventListener('click', () => {
-		write({ id: note.id, bar: note.bar, text: note.text, name: note.name });
+	const edit = find('.edit', item);
+	edit.ariaLabel = `Edit the note at bar ${note.bar}`;
+	edit.addEventListener('click', () => {
+		openForm({ id: note.id, bar: note.bar, text: note.text, name: note.name });
 	});
-	find('.delete', item).addEventListener('click', () => {
+	const remove = find('.delete', item);
+	remove.ariaLabel = `Delete the note at bar ${note.bar}`;
+	remove.addEventListener('click', () => {
 		notes.remove(note.id);
 		removed = note;
 		showNotes();
@@ -108,15 +117,19 @@ function showHeard() {
 //==============================================================================
 // Writing one.
 
-/** Opens the form for a note. The song waits while it is written, and goes on after. */
+/** Opens the form for a note, unless another is still being written: that one comes first. */
+function openForm(draft: Draft) {
+	if (isWritten()) textField.focus();
+	else write(draft);
+}
+
+/** Shows the form for a note. The song waits while it is written, and goes on after. */
 function write(draft: Draft) {
-	thrownAway = isWritten() ? writing : undefined;
 	if (player.isPlaying) {
 		goesOn = true;
 		player.pause();
 	}
 	writing = { ...draft };
-	removed = undefined;
 	barField.value = String(draft.bar);
 	textField.value = draft.text;
 	nameField.value = draft.name;
@@ -128,8 +141,10 @@ function write(draft: Draft) {
 /** Whether the form holds something its listener wrote and hasn't saved. */
 function isWritten() {
 	if (!writing) return false;
-	const before = writing.id ? notes.find(writing.id)?.text : undefined;
-	return textField.value.trim() !== (before ?? '');
+	const text = writing.text.trim();
+	const name = writing.name.trim();
+	const before = notes.find(writing.id);
+	return before ? text !== before.text || name !== before.name || writing.bar !== before.bar : text !== '';
 }
 
 /** Keeps the form as it is, in case the page closes, and shows the bar it is about. */
@@ -147,6 +162,15 @@ function showDraft() {
 	});
 }
 
+/** Moves the note this many bars on, as far as the song goes. */
+function moveNote(bars: number) {
+	if (!writing) return;
+	const bar = Math.min(Math.max(writing.bar + bars, 1), countBars(song));
+	barField.value = String(bar);
+	showDraft();
+	say(describeBar(song, bar));
+}
+
 /** Puts the form where the note is that it changes, or, for a new one, under the song. */
 function placeForm() {
 	const item = writing?.id ? document.getElementById(`note-${writing.id}`) : null;
@@ -154,7 +178,16 @@ function placeForm() {
 	if (item) item.append(form);
 	else if (discarded.nextElementSibling !== form) discarded.after(form);
 	form.hidden = !writing;
+}
+
+/** Offers to have back what was cancelled. */
+function showDiscarded() {
 	discarded.hidden = !thrownAway;
+	if (!thrownAway) return;
+	const changed = notes.find(thrownAway.id);
+	find('span', discarded).textContent = changed
+		? `Change to the note at bar ${changed.bar} not saved.`
+		: `Note at bar ${thrownAway.bar} not saved.`;
 }
 
 function save() {
@@ -163,7 +196,7 @@ function save() {
 		textField.focus();
 		return;
 	}
-	const before = writing.id ? notes.find(writing.id) : undefined;
+	const before = notes.find(writing.id);
 	const note: Note = {
 		id: writing.id ?? makeID(),
 		bar: writing.bar,
@@ -173,6 +206,7 @@ function save() {
 		made: before?.made ?? Date.now(),
 	};
 	notes.put(note);
+	removed = undefined;
 	keep(keptName, note.name);
 	stopWriting();
 	showItem(note);
@@ -181,10 +215,13 @@ function save() {
 
 function cancel() {
 	const { id } = writing ?? {};
-	thrownAway = isWritten() ? writing : undefined;
+	const isLost = isWritten();
+	if (isLost) thrownAway = writing;
 	stopWriting();
-	if (thrownAway) find('button', discarded).focus();
-	else (id ? find('.edit', document.getElementById(`note-${id}`) ?? document) : find('#add')).focus();
+	if (isLost) {
+		find('button', discarded).focus();
+		say(find('span', discarded).textContent);
+	} else (id ? find('.edit', document.getElementById(`note-${id}`) ?? document) : find('#add')).focus();
 }
 
 function stopWriting() {
@@ -196,8 +233,7 @@ function stopWriting() {
 }
 
 find('#add').addEventListener('click', () => {
-	if (isWritten()) textField.focus();
-	else write({ bar: player.bar, text: '', name: readKept<string>(keptName) ?? '' });
+	openForm({ bar: player.bar, text: '', name: readKept<string>(keptName) ?? '' });
 });
 form.addEventListener('submit', (event) => {
 	event.preventDefault();
@@ -209,19 +245,14 @@ form.addEventListener('keydown', (event) => {
 	else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save();
 });
 form.addEventListener('input', showDraft);
-barField.addEventListener('change', () => (barField.value = String(writing?.bar)));
+barField.addEventListener('change', () => moveNote(0));
 find('#cancel').addEventListener('click', cancel);
-for (const [id, step] of [
-	['#bar-back', -1],
-	['#bar-on', 1],
-] as const) {
-	find(id).addEventListener('click', () => {
-		barField.value = String(Math.min(Math.max((writing?.bar ?? 1) + step, 1), countBars(song)));
-		showDraft();
-	});
-}
+find('#bar-back').addEventListener('click', () => moveNote(-1));
+find('#bar-on').addEventListener('click', () => moveNote(1));
 find('button', discarded).addEventListener('click', () => {
-	if (thrownAway) write(thrownAway);
+	const draft = thrownAway;
+	thrownAway = isWritten() ? writing : undefined;
+	if (draft) write(draft);
 });
 
 //==============================================================================
@@ -261,7 +292,7 @@ function makeID() {
 }
 
 player.onBar = showHeard;
-player.onPress = () => (goesOn = false);
+player.onPlay = () => (goesOn = false);
 window.addEventListener('storage', (event) => {
 	if (event.key !== notes.keptAs) return;
 	notes.read();

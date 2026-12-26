@@ -35,7 +35,7 @@ Then look at the home page in both themes (`npm run dev`), move a step's `view` 
 
 ## The listening page
 
-`/listen/` is a page to hear one version of a song on and leave notes at its bars, as a friend would open it from a link. Its song is House Groove, one of those that come with Phazite. The notes stay in the listener's browser, with a button that copies them, to send them. Nothing on the site leads to it yet, and it tells search engines not to list it.
+`/listen/` is a page to hear one version of a song on and leave notes at its bars, as a friend would open it from a link. Its song is House Groove, one of those that come with Phazite. The notes are only in the listener's browser, with a button that copies them, to send them. Nothing on the site leads to it yet, and it tells search engines not to list it.
 
 The song is two files in `src/listen/`: its sound, and what the page shows of it (its title, version, bars, sections and waveform: `song.ts` says what each is). To make them again, let a test of Phazite's write the song's mix, in its repository after a build of its tests:
 
