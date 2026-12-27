@@ -43,6 +43,8 @@ export class Notes {
 	/** What the browser keeps them under. */
 	readonly keptAs: string;
 	private notes: Note[] = [];
+	/** What was changed here and the browser didn't keep, by the notes' IDs: a note, or nothing for a deleted one. */
+	private readonly unkept = new Map<string, Note | undefined>();
 
 	constructor(songID: string) {
 		this.keptAs = `phazite-notes-${songID}`;
@@ -60,25 +62,26 @@ export class Notes {
 
 	/** Adds a note, or writes a changed one over what it was. */
 	put(note: Note) {
-		this.change((notes) => [...notes.filter((other) => other.id !== note.id), note]);
+		this.change(note.id, note);
 	}
 
 	remove(id: string) {
-		this.change((notes) => notes.filter((note) => note.id !== id));
+		this.change(id, undefined);
 	}
 
-	/** Reads them again, as another tab with the song may have changed them. Those the browser didn't keep stay. */
+	/** Reads them again, as another tab with the song may have changed them. */
 	read() {
 		const kept = readKept<unknown>(this.keptAs);
-		const own = this.areKept ? [] : this.notes;
-		const others = Array.isArray(kept) ? kept.filter(isNote) : [];
-		this.notes = sort([...own, ...others.filter((other) => !own.some((note) => note.id === other.id))]);
+		const notes = Array.isArray(kept) ? kept.filter(isNote) : [];
+		const others = notes.filter(({ id }) => !this.unkept.has(id));
+		this.notes = sort([...others, ...[...this.unkept.values()].filter((note) => note !== undefined)]);
 	}
 
-	private change(change: (notes: Note[]) => Note[]) {
+	private change(id: string, note: Note | undefined) {
+		this.unkept.set(id, note);
 		this.read();
-		this.notes = sort(change(this.notes));
 		this.areKept = keep(this.keptAs, this.notes);
+		if (this.areKept) this.unkept.clear();
 	}
 }
 

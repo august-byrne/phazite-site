@@ -29,13 +29,16 @@ export class Player {
 	private readonly bars = [...document.querySelectorAll<HTMLElement>('.bar')];
 	/** Where to go, in seconds, once the browser can. */
 	private next: number | undefined;
-	/** Where the browser said that it waits for more of the sound, until it plays on from there. */
-	private stuckAt: number | undefined;
+	/** Where the song started, was sent or ran out of sound, until it plays on from there. */
+	private from: number | undefined;
 	private frame = 0;
+	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** Whether the whole file is on its way, and whether it is what plays: takeWhole(). */
 	private isTaking = false;
 	private isWhole = false;
-	/** Whether the song plays once that file is here. */
+	/** How many times more that file is taken if the sound fails. */
+	private takesLeft = 2;
+	/** Whether the song plays once it is where it should go in that file. */
 	private goesOn = false;
 
 	constructor(private readonly song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>) {
@@ -53,17 +56,19 @@ export class Player {
 			if (!event.repeat) this.press();
 		});
 
+		for (const event of ['play', 'seeking', 'waiting'] as const)
+			sound.addEventListener(event, () => (this.from = sound.currentTime));
 		for (const event of ['play', 'pause', 'timeupdate', 'seeking'] as const)
 			sound.addEventListener(event, () => this.show());
-		sound.addEventListener('waiting', () => (this.stuckAt = sound.currentTime));
-		sound.addEventListener('play', () => this.onPlay());
-		sound.addEventListener('loadedmetadata', () => {
-			const { goesOn } = this;
-			this.goesOn = false;
-			// First where it goes, then on from there: WebKit may end a song that is sent on as it starts.
-			this.arrive();
-			if (goesOn) this.play();
+		sound.addEventListener('play', () => {
+			this.onPlay();
+			// Started on a headset, say, it waits all the same.
+			if (this.isOnHold) {
+				sound.pause();
+				this.goesOn = true;
+			}
 		});
+		sound.addEventListener('loadedmetadata', () => this.arrive());
 		sound.addEventListener('error', () => this.recover());
 		find('#retry').addEventListener('click', () => {
 			this.play();
@@ -88,11 +93,14 @@ export class Player {
 			trouble.hidden = true;
 			this.next = this.getSeconds();
 			this.isWhole = false;
+			this.takesLeft = 2;
 			sound.src = source;
 		}
-		if (this.isComing) this.goesOn = true;
-		// A browser that refuses leaves the button at Play; what goes wrong with the sound, its error event tells.
-		else sound.play().catch(() => this.show());
+		if (this.isOnHold) {
+			this.goesOn = true;
+			// WebKit lets a song start later, without a press, only where a press has loaded or played one.
+			sound.load();
+		} else this.start();
 		this.show();
 	}
 
@@ -109,12 +117,34 @@ export class Player {
 		this.show();
 	}
 
-	private arrive() {
+	/** Goes where the song should, once the browser can, and on from there. */
+	private arrive(triesLeft = 100) {
+		clearTimeout(this.timer);
 		if (this.next === undefined || this.isTaking || sound.readyState === 0 || !trouble.hidden) return;
-		sound.currentTime = this.next;
-		// A browser that can't go there stays where it is.
-		if (this.isWhole || Math.abs(sound.currentTime - this.next) < 0.5) this.next = undefined;
-		else this.takeWhole();
+		// WebKitGTK may not know yet how long the song is, and tells no one once it does. Sent past the end it knows, the
+		// song would be over.
+		const isKnown = sound.duration >= this.next;
+		if (isKnown) sound.currentTime = this.next;
+		// Another browser that can't go there stays where it is.
+		if (!isKnown || Math.abs(sound.currentTime - this.next) > 0.5) {
+			if (!this.isWhole) this.takeWhole();
+			else if (triesLeft > 0) this.timer = setTimeout(() => this.arrive(triesLeft - 1), 50);
+			else this.fail();
+			return;
+		}
+		this.next = undefined;
+		if (this.goesOn) this.start();
+		this.goesOn = false;
+	}
+
+	/** Lets the sound play. A browser that refuses leaves the button at Play; what goes wrong, its error event tells. */
+	private start() {
+		sound.play().catch(() => this.show());
+	}
+
+	/** Whether the song waits for the whole file, or in it for the place where it should go. */
+	private get isOnHold() {
+		return this.isTaking || (this.isWhole && this.next !== undefined);
 	}
 
 	private press() {
@@ -133,8 +163,8 @@ export class Player {
 
 		button.classList.toggle('playing', this.isPlaying);
 		// By its time: after a jump WebKit doesn't say that it plays on.
-		if (sound.currentTime !== this.stuckAt) this.stuckAt = undefined;
-		const isWaiting = this.next !== undefined || this.stuckAt !== undefined;
+		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > 0.05) this.from = undefined;
+		const isWaiting = this.next !== undefined || this.from !== undefined;
 		button.classList.toggle('waiting', this.isPlaying && isWaiting);
 		setLabel(button, this.isPlaying ? 'Pause' : 'Play');
 
@@ -166,21 +196,16 @@ export class Player {
 		this.onBar();
 	}
 
-	/** Tries once more, with the whole file, if the sound failed. */
+	/** Tries again, with the whole file, if the sound failed: twice, as WebKitGTK may refuse that file at first. */
 	private recover() {
 		if (!sound.error) return;
-		if (this.isWhole) this.fail();
-		else this.takeWhole();
+		if (this.takesLeft > 0) this.takeWhole();
+		else this.fail();
 	}
 
 	private fail() {
 		this.pause();
 		trouble.hidden = false;
-	}
-
-	/** Whether the whole file is still on its way, or only just here. */
-	private get isComing() {
-		return this.isTaking || (this.isWhole && sound.readyState === 0);
 	}
 
 	/**
@@ -190,6 +215,7 @@ export class Player {
 	private async takeWhole() {
 		if (this.isTaking) return;
 		this.isTaking = true;
+		this.takesLeft--;
 		this.next ??= sound.currentTime;
 		this.goesOn = this.isPlaying;
 		sound.pause();
