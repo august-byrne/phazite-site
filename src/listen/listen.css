@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* The listening page (src/pages/listen.astro), in the site's colours (src/styles/theme.css): the note being written, the
-   notes, and, at the window's foot where a thumb reaches it, the dock with the song (Timeline.astro has its strip's). */
+/* The listening page (src/pages/listen.astro), in the site's colours (src/styles/theme.css): its two views, the song with a
+   bubble over the pointer for a note, and all the notes, and, at the window's foot where a thumb reaches it, the dock with
+   the song (Timeline.astro has its strip's). */
 
 :root {
 	color-scheme: dark;
@@ -11,9 +12,21 @@
 	/* What is said over them if the song doesn't load. */
 	--trouble: 0rem;
 	--dock: calc(var(--trouble) + var(--readout) + var(--wave) + var(--transport) + env(safe-area-inset-bottom));
+	--header: calc(3.75rem + env(safe-area-inset-top));
 	/* What a phone's rounded corners and camera take, the same at both sides, and how far from there the page keeps. */
 	--inset: max(env(safe-area-inset-left), env(safe-area-inset-right));
 	--edge: max(1rem, var(--inset));
+	/* What is selected, as the app's lists show it. */
+	--selected: color-mix(in srgb, var(--pz-accent) 32%, transparent);
+	/* The sections' colours, as the app's default look has them (Phazite's resources/design/porcelain-dark.tokens.json). */
+	--section-skyBlue: #57b2cf;
+	--section-orange: #d9963d;
+	--section-bluishGreen: #4aa88a;
+	--section-yellow: #d7c65c;
+	--section-blue: #4a74c9;
+	--section-vermilion: #cf5f45;
+	--section-reddishPurple: #b979a6;
+	--section-gray: #9da2a6;
 }
 
 :root[data-theme='light'] {
@@ -24,6 +37,12 @@
 	--trouble: 2.75rem;
 }
 
+/* All the notes: of the song only its map. */
+:root[data-view='notes'] {
+	--readout: 0rem;
+	--wave: 0rem;
+}
+
 *,
 *::before,
 *::after {
@@ -31,10 +50,14 @@
 }
 
 html {
-	scroll-padding-block: 1rem calc(var(--dock) + 1rem);
+	scroll-padding-block: calc(var(--header) + 0.75rem) calc(var(--dock) + 0.75rem);
 }
 
 body {
+	display: flex;
+	flex-direction: column;
+	min-height: 100vh;
+	min-height: 100svh;
 	margin: 0;
 	padding-bottom: var(--dock);
 	background: var(--pz-background);
@@ -53,7 +76,9 @@ button {
 	touch-action: manipulation;
 }
 
-[hidden] {
+[hidden],
+:root[data-view='notes'] :is(.in-song, .timeline),
+:root:not([data-view='notes']) .in-notes {
 	display: none !important;
 }
 
@@ -65,16 +90,28 @@ button {
 header,
 main,
 footer {
-	max-width: 62rem;
-	margin-inline: auto;
-	padding-inline: var(--edge);
+	padding-inline: max(var(--edge), calc(50% - 31rem + var(--edge)));
 }
 
+/* The switch between the two views stays at hand. */
 header {
-	padding-top: calc(0.5rem + env(safe-area-inset-top));
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	height: var(--header);
+	padding-top: env(safe-area-inset-top);
+	background: var(--pz-background);
 }
 
-header a {
+[data-view='notes'] header {
+	border-bottom: 1px solid var(--pz-border);
+}
+
+.home {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
@@ -84,12 +121,71 @@ header a {
 	text-decoration: none;
 }
 
-header a:hover {
+.home:hover {
 	color: var(--pz-text-bright);
 }
 
+.views {
+	display: flex;
+	gap: 0.125rem;
+	padding: 0.125rem;
+	border: 1px solid var(--pz-control-border);
+	border-radius: var(--pz-radius);
+	background: var(--pz-surface);
+}
+
+.views a {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-height: 2.75rem;
+	padding-inline: 1rem;
+	border-radius: 6px;
+	color: var(--pz-text);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.views a:hover {
+	color: var(--pz-text-bright);
+}
+
+.views [aria-current='true'],
+.people [aria-pressed='true'] {
+	background: var(--selected);
+	color: var(--pz-text-bright);
+}
+
+#count:empty {
+	display: none;
+}
+
+.count {
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.8;
+}
+
+main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-top: 0.75rem;
+}
+
+.head > div {
+	min-width: 0;
+}
+
 h1 {
-	margin: 1rem 0 0;
+	margin: 0;
 	color: var(--pz-text-bright);
 	font-size: clamp(2rem, 6vw, 2.75rem);
 	font-weight: 700;
@@ -99,37 +195,166 @@ h1 {
 }
 
 .version {
-	margin: 0.375rem 0 1.5rem;
+	margin: 0.375rem 0 0;
 	color: var(--pz-text-muted);
 	overflow-wrap: anywhere;
 }
 
-/* The note being written. */
-.writing {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 0.75rem;
+[data-view='notes'] h1 {
+	font-size: 1.5rem;
+}
+
+[data-view='notes'] .version {
+	margin-top: 0.125rem;
+	font-size: 0.875rem;
+}
+
+.hint {
 	max-width: 40rem;
-	margin-top: 1.25rem;
-	padding: 1rem;
+	margin: 0.75rem 0 0;
+	color: var(--pz-text-muted);
+}
+
+.hint a,
+footer a {
+	color: var(--pz-link);
+}
+
+.pz-button {
+	flex: none;
+	min-height: 2.75rem;
+	cursor: pointer;
+}
+
+.pz-button .pz-icon {
+	flex: none;
+}
+
+.link {
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0 0.5rem;
+	border: 0;
+	background: none;
+	color: var(--pz-text);
+	cursor: pointer;
+}
+
+.link:hover,
+:is(.trouble, .offer) .link {
+	color: var(--pz-text-bright);
+	text-decoration: underline;
+}
+
+/* What was deleted or cancelled, to have back. */
+.offer {
+	margin: 0;
+	color: var(--pz-text-muted);
+}
+
+/* What is over the pointer: a note, or the form for one. The rest makes room. */
+.place {
+	margin-top: auto;
+	padding-block: 1rem 0.75rem;
+}
+
+.place:not(:has(> :not([hidden]))),
+:root:not([data-view='notes']) body:has(.bubble:not([hidden])) :is(footer, .hint) {
+	display: none;
+}
+
+/* Among all the notes only what was cancelled is there, over them. */
+[data-view='notes'] .place {
+	position: fixed;
+	z-index: 1;
+	inset: auto 0 var(--dock);
+	padding-inline: var(--edge);
+	pointer-events: none;
+}
+
+[data-view='notes'] .bubble {
+	box-shadow: 0 0.25rem 1.5rem rgb(0 0 0 / 0.4);
+	pointer-events: auto;
+}
+
+.bubble {
+	position: relative;
+	max-width: 30rem;
+	margin-inline: auto;
+	padding: 0.75rem;
 	border: 1px solid var(--pz-control-border);
-	border-radius: var(--pz-radius);
+	border-radius: 12px;
 	background: var(--pz-surface);
 }
 
-/* A note's time, and beside it, or below where text is large, the bar and the section that moment is in. */
-.where {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
+.bubble:focus,
+.note:focus {
+	outline: none;
+}
+
+/* While the pointer is right there. */
+.bubble.there::after {
+	content: '';
+	position: absolute;
+	top: 100%;
+	left: 50%;
+	width: 0.875rem;
+	height: 0.875rem;
+	border: solid var(--pz-control-border);
+	border-width: 0 1px 1px 0;
+	background: inherit;
+	transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.close {
+	position: absolute;
+	top: 0.125rem;
+	right: 0.125rem;
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	padding: 0;
+	border: 0;
+	border-radius: var(--pz-radius);
+	background: none;
+	color: var(--pz-text-muted);
+	cursor: pointer;
+}
+
+.close:hover {
+	color: var(--pz-text-bright);
+}
+
+.close svg {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+
+#writing {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.5rem;
 }
 
-.where .pz-button {
-	flex: none;
+#writing .close {
+	top: 0.75rem;
+	right: 0.5rem;
+}
+
+.when,
+.who {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.when {
+	padding-inline-end: 2.75rem;
+}
+
+.when .pz-button {
 	justify-content: center;
 	width: 2.75rem;
-	height: 2.75rem;
 	padding: 0;
 	font-size: 1.25rem;
 	line-height: 1;
@@ -141,7 +366,8 @@ h1 {
 
 #note-place {
 	display: grid;
-	flex: 1 1 2.75rem;
+	flex: 1;
+	align-content: center;
 	min-width: 0;
 	margin-inline-start: 0.25rem;
 	font-size: 0.875rem;
@@ -159,10 +385,10 @@ h1 {
 	text-overflow: ellipsis;
 }
 
-.writing input,
-.writing textarea,
+.bubble :is(input, textarea),
 .text-to-copy {
 	width: 100%;
+	min-width: 0;
 	min-height: 2.75rem;
 	padding: 0.5rem 0.75rem;
 	border: 1px solid var(--pz-control-border);
@@ -171,156 +397,46 @@ h1 {
 	color: var(--pz-text-bright);
 }
 
-.writing textarea,
+.bubble textarea,
 .text-to-copy {
 	display: block;
 	resize: vertical;
 }
 
-.writing :is(input, textarea):focus-visible {
+.bubble :is(input, textarea):focus-visible {
 	border-color: var(--pz-focus);
 	outline-offset: -1px;
 }
 
-.writing #note-time {
+.bubble ::placeholder {
+	color: var(--pz-text-muted);
+	opacity: 1;
+}
+
+.bubble #note-time {
+	flex: none;
 	width: 5.5rem;
 	padding-inline: 0.25rem;
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
 
-.field {
-	display: grid;
-	gap: 0.25rem;
-	color: var(--pz-text-muted);
-	font-size: 0.875rem;
-}
-
-.field > :not(.caption) {
-	font-size: 1rem;
-}
-
-/* As wide as what is under it: two buttons, and the time between them. */
-.caption {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	width: 12rem;
-}
-
-/* As high as a thumb needs, but no reason for the line to be. */
-.caption .link {
-	margin: -0.75rem -0.5rem;
-	color: var(--pz-link);
-}
-
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.75rem;
-}
-
-.pz-button {
-	min-height: 2.75rem;
-	cursor: pointer;
-}
-
-/* The notes. */
-.notes {
-	margin-top: 2rem;
-}
-
-.head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
-	min-height: 2.75rem;
-}
-
-h2 {
-	margin: 0;
-	color: var(--pz-text-bright);
-	font-size: 1.25rem;
-	font-weight: 650;
-	letter-spacing: -0.01em;
-}
-
-.hint {
-	max-width: 40rem;
-	margin: 0.25rem 0 0;
-	color: var(--pz-text-muted);
-}
-
-ol {
-	display: grid;
-	gap: 0.5rem;
-	margin: 1rem 0 0;
+/* A note: its time and bar, what it says, and who wrote it, with what can be done with it. */
+.time {
 	padding: 0;
-	list-style: none;
-}
-
-.note {
-	padding: 0.25rem 1rem 0.5rem;
-	border-radius: var(--pz-radius);
-	background: var(--pz-surface);
-}
-
-/* As the song comes to it. */
-.note.heard {
-	background: color-mix(in srgb, var(--pz-accent) 28%, var(--pz-surface));
-}
-
-.heard :is(.at, .place, .name) {
-	color: var(--pz-text-bright);
-}
-
-.note:focus {
-	outline: none;
-}
-
-.note.editing {
-	display: block;
-	padding: 0;
-	background: none;
-}
-
-.note .writing {
-	margin: 0;
-}
-
-.at {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.375rem;
-	max-width: 100%;
-	min-height: 2.75rem;
-	margin-inline-start: -0.25rem;
-	padding: 0 0.5rem 0 0;
 	border: 0;
 	background: none;
 	color: var(--pz-link);
 	font-weight: 600;
+	font-variant-numeric: tabular-nums;
 	text-align: start;
-	overflow-wrap: anywhere;
 	cursor: pointer;
 }
 
-.time {
-	flex: none;
-	font-variant-numeric: tabular-nums;
-}
-
-.place {
+.bar {
 	color: var(--pz-text-muted);
-	font-weight: 400;
-}
-
-.at svg {
-	flex: none;
-	width: 1.125rem;
-	height: 1.125rem;
-	fill: currentColor;
+	font-size: 0.875rem;
+	white-space: nowrap;
 }
 
 .text {
@@ -333,7 +449,7 @@ ol {
 .foot {
 	display: flex;
 	align-items: center;
-	gap: 0.25rem;
+	min-height: 1.5rem;
 	color: var(--pz-text-muted);
 	font-size: 0.875rem;
 }
@@ -344,35 +460,156 @@ ol {
 	overflow-wrap: anywhere;
 }
 
-.link {
-	min-width: 2.75rem;
-	min-height: 2.75rem;
-	padding: 0 0.5rem;
-	border: 0;
-	background: none;
-	color: var(--pz-text);
-	cursor: pointer;
+/* As high as a thumb needs, but no reason for the line to be. */
+.foot .link {
+	margin-block: -0.625rem;
 }
 
 .foot .link:last-child {
 	margin-inline-end: -0.5rem;
 }
 
-.link:hover,
-:is(.trouble, .offer) .link {
+/* On its card. */
+#card {
+	padding-inline: 1rem;
+}
+
+#card .offer {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-block: -0.625rem;
+	padding-inline-end: 2rem;
+}
+
+#card .offer span {
+	flex: 1;
+}
+
+#card .time {
+	min-height: 2.75rem;
+	margin-block: -0.625rem;
+	padding-inline-end: 0.5rem;
+}
+
+#card .text {
+	margin-block: 0.25rem;
+}
+
+/* Among all of them, in their sections. */
+#people {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 1rem;
+}
+
+.people button {
+	min-height: 2.75rem;
+	padding-inline: 0.875rem;
+	border: 1px solid var(--pz-control-border);
+	border-radius: 1.375rem;
+	background: var(--pz-surface);
+	color: var(--pz-text);
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.people button:hover {
 	color: var(--pz-text-bright);
-	text-decoration: underline;
 }
 
-/* What was just deleted or cancelled, to have back. */
-.offer {
+.part {
+	margin-top: 1.5rem;
+	border-top: 3px solid var(--colour);
+}
+
+.part h2 {
+	display: table;
 	margin: 0;
-	color: var(--pz-text-muted);
+	padding: 0.0625rem 0.5rem 0.125rem;
+	background: var(--colour);
+	color: #000;
+	font-size: 0.8125rem;
+	font-weight: 600;
 }
 
-/* A note being changed shows as the form does. */
-.editing > :not(.writing) {
-	display: none;
+.part ol {
+	display: grid;
+	gap: 0.125rem;
+	margin: 0.25rem -0.75rem 0;
+	padding: 0;
+	list-style: none;
+}
+
+.part :is(.note, .offer) {
+	padding: 0.625rem 0.75rem;
+}
+
+.part .note {
+	position: relative;
+	display: grid;
+	grid-template: 'time text' auto 'bar foot' auto / 4.25rem minmax(0, 1fr);
+	column-gap: 0.75rem;
+	align-items: start;
+	border-radius: var(--pz-radius);
+}
+
+.part .time {
+	grid-area: time;
+}
+
+.part .bar {
+	grid-area: bar;
+	line-height: 1.5rem;
+}
+
+.part .text {
+	grid-area: text;
+}
+
+.part .foot {
+	grid-area: foot;
+}
+
+/* A press anywhere on it plays it. */
+.part .time::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+}
+
+.part .foot .link {
+	position: relative;
+	visibility: hidden;
+}
+
+.part .note:is(.open, :focus-within) .link {
+	visibility: visible;
+}
+
+.part .note.open {
+	background: var(--pz-surface);
+}
+
+/* As the song comes to it. */
+.part .note.heard {
+	background: var(--selected);
+}
+
+.heard :is(.time, .bar, .name) {
+	color: var(--pz-text-bright);
+}
+
+@media (hover: hover) {
+	.part .note:hover:not(.heard) {
+		background: var(--pz-surface);
+	}
+
+	.part .note:hover .link {
+		visibility: visible;
+	}
 }
 
 .unseen {
@@ -391,14 +628,13 @@ ol {
 }
 
 footer {
-	margin-top: 2.5rem;
-	padding-bottom: 1.5rem;
+	padding-block: 2.5rem 1.5rem;
 	color: var(--pz-text-muted);
 	font-size: 0.875rem;
 }
 
-footer a {
-	color: var(--pz-link);
+footer p {
+	margin: 0;
 }
 
 /* The song. */
@@ -449,9 +685,16 @@ canvas {
 }
 
 .transport .pz-button {
+	flex: 1;
 	justify-content: center;
 	min-height: 3.5rem;
+	padding-inline: 0.5rem;
 	font-size: 1rem;
+}
+
+.steps {
+	display: flex;
+	gap: 0.5rem;
 }
 
 .play {
@@ -504,31 +747,70 @@ canvas {
 	}
 }
 
-/* Room for a note on a line, from someone with a long name too. */
-@media (width >= 60em) {
-	.note {
-		display: grid;
-		grid-template-columns: 17rem minmax(0, 1fr) auto;
-		column-gap: 1rem;
-		padding-block: 0.5rem;
+.pz-button[aria-disabled='true'] {
+	border-color: var(--pz-border);
+	color: var(--pz-text-muted);
+	cursor: default;
+}
+
+/* A narrow phone. */
+@media (width < 24em) {
+	.views a {
+		padding-inline: 0.75rem;
 	}
 
-	.at {
-		align-self: start;
-		justify-self: start;
+	#note-place {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+
+/* A very narrow one has the logo without its name. */
+@media (width < 19em) {
+	.home {
+		gap: 0;
+		min-width: 2.75rem;
+		font-size: 0;
+	}
+}
+
+/* Listeners enough for a second line are on this one, further on. */
+@media (width < 45em) {
+	#copy {
+		gap: 0.375rem;
+		padding-inline: 0.75rem;
 	}
 
-	.text {
-		padding-block: 0.625rem;
+	#people {
+		flex-wrap: nowrap;
+		margin-inline: calc(-1 * var(--edge));
+		padding: 0.25rem var(--edge);
+		margin-top: 0.75rem;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 
-	.foot {
-		align-self: start;
+	.people button {
+		flex: none;
+		max-width: 70vw;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
-	.foot .name:not(:empty) {
-		max-width: 12rem;
-		padding-inline-end: 0.75rem;
+	.steps .pz-button {
+		gap: 0.25rem;
+		padding-inline: 0.25rem;
+	}
+}
+
+/* Room for a higher strip, under the bubble with the form. */
+@media (width >= 45em) and (height >= 30em) {
+	:root {
+		--wave: clamp(6.5rem, 100svh - 33.5rem, 16rem);
 	}
 }
 
@@ -542,12 +824,56 @@ canvas {
 		grid-template: 'play map add' auto / auto minmax(0, 1fr) auto;
 		column-gap: 1.25rem;
 	}
+
+	.transport .pz-button {
+		padding-inline: 1.125rem;
+	}
 }
 
 /* A phone on its side. */
 @media (height < 30em) {
 	:root {
 		--wave: 5.25rem;
+	}
+
+	html {
+		scroll-padding-top: 0.75rem;
+	}
+
+	header {
+		position: static;
+	}
+
+	:root:not([data-view='notes']) body:has(.bubble:not([hidden])) .head {
+		display: none;
+	}
+
+	.place {
+		padding-top: 0;
+	}
+}
+
+/* Its form in two lines. */
+@media (height < 30em) and (width >= 30em) {
+	#writing {
+		grid-template: 'when who' auto 'text text' auto / auto minmax(0, 1fr);
+		max-width: 38rem;
+	}
+
+	.when {
+		padding: 0;
+	}
+
+	.who {
+		padding-inline-end: 2.75rem;
+	}
+
+	#note-text {
+		grid-area: text;
+	}
+
+	#note-place {
+		display: none;
 	}
 }
 

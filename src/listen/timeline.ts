@@ -4,8 +4,9 @@
 // or throws it to run on. The map, a small picture of the whole song, is for going far at once.
 
 import { followHand } from './hand';
+import { find, reducedMotion, setAttribute, setText } from './page';
 import { Picture } from './picture';
-import { find, type Player } from './player';
+import type { Player } from './player';
 import { countBars, describeBar, formatExactTime, getBarAt, getSectionAt, type Song } from './song';
 
 /** How long a second of the song is on the strip, in pixels: a whole one for each picture of a screen that shows 60. */
@@ -19,8 +20,6 @@ const jumpTime = 250;
 const tapTime = 500;
 /** How much of its colour the song has where it is still to come. */
 const ahead = 0.6;
-
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** A note on the strip. */
 export interface Mark {
@@ -106,14 +105,13 @@ export class Timeline {
 
 		const bar = getBarAt(song, seconds);
 		const time = formatExactTime(seconds);
-		setText('#bar', `Bar ${bar}`);
-		setText('#section', getSectionAt(song, bar)?.name ?? '');
-		setText('#time', time);
+		setText(find('#bar'), `Bar ${bar}`);
+		setText(find('#section'), getSectionAt(song, bar)?.name ?? '');
+		setText(find('#time'), time);
 		this.slider.value = String(bar);
 		// What a screen reader says of it changes only with the bar while the song plays.
 		const place = describeBar(song, bar);
-		const spoken = player.isPlaying ? place : `${time}, ${place}`;
-		if (this.slider.getAttribute('aria-valuetext') !== spoken) this.slider.setAttribute('aria-valuetext', spoken);
+		setAttribute(this.slider, 'aria-valuetext', player.isPlaying ? place : `${time}, ${place}`);
 
 		this.draw();
 	}
@@ -132,7 +130,7 @@ export class Timeline {
 	// The hand, and the keys.
 
 	private listenToStrip() {
-		const { player } = this;
+		const { player, slider } = this;
 		const { canvas } = this.strip;
 		/** What the finger that is down came down on, which slides on while the song plays, and when. */
 		let pressed: Place = { at: 0 };
@@ -169,8 +167,12 @@ export class Timeline {
 		// The arrow keys go on from where it was pressed, but a listener who writes goes on writing.
 		canvas.addEventListener('mousedown', (event) => {
 			event.preventDefault();
-			if (!document.activeElement?.matches('input, textarea')) this.slider.focus({ preventScroll: true });
+			if (document.activeElement?.matches('input:not(#place), textarea')) return;
+			slider.focus({ preventScroll: true });
+			// Which shows once a key is used, not with a tap.
+			slider.classList.add('pressed');
 		});
+		for (const type of ['keydown', 'blur']) slider.addEventListener(type, () => slider.classList.remove('pressed'));
 		// Two fingers on a trackpad, or the wheel with Shift, along the song. Up and down stays the page's.
 		canvas.addEventListener(
 			'wheel',
@@ -469,6 +471,12 @@ export class Timeline {
 		context.fillStyle = this.getColour('link');
 		for (const { at } of this.marks) map.drawDot(toX(at), height - 0.4375 * rem, 2);
 
+		if (this.strip.width === 0) {
+			// Among the notes there is no strip, and this is the pointer.
+			context.fillStyle = this.getColour('text-bright');
+			context.fillRect(Math.min(Math.max(place - 1, 0), width - 2), 0, 2, height);
+			return;
+		}
 		const half = toX(this.strip.width / 2 / perSecond);
 		const left = Math.max(place - half, 1);
 		context.strokeStyle = this.getColour('text-bright');
@@ -499,9 +507,4 @@ export class Timeline {
 /** The time of the picture that the screen shows next, in milliseconds: even, unlike when a script comes to draw it. */
 function getFrameTime() {
 	return Number(document.timeline.currentTime);
-}
-
-function setText(selector: string, text: string) {
-	const element = find(selector);
-	if (element.textContent !== text) element.textContent = text;
 }

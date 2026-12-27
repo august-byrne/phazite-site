@@ -1,9 +1,10 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A page to hear one version of a song on and leave notes at exact times, as a friend opens it from a link. The notes
-// stay in the listener's browser (src/listen/notes.ts). Its song is one Phazite comes with, whose files are in
-// src/listen/; README.md says how they are made. The page stands alone, without the site's menu and search, and no page
-// of the site leads to it, nor do search engines. What moves on it is src/listen/listen.ts's.
+// A page to hear one version of a song on and leave notes at exact times, as a friend opens it from a link. It has two
+// views: the song, with nothing in the way of adding a note, and, at #notes, all the notes, for whoever made the song to
+// go through. The notes stay in the listener's browser (src/listen/notes.ts). The song is one Phazite comes with, whose
+// files are in src/listen/; README.md says how they are made. The page stands alone, without the site's menu and search,
+// and no page of the site leads to it, nor do search engines. What moves on it is src/listen/listen.ts's.
 import '@fontsource-variable/inter';
 import '../styles/theme.css';
 import '../listen/listen.css';
@@ -15,7 +16,7 @@ import type { Song } from '../listen/song';
 import Timeline from '../listen/Timeline.astro';
 
 const song = file as Song;
-const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(song.version.date));
+const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(song.version.date));
 ---
 
 <!doctype html>
@@ -36,30 +37,48 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 				} catch {}
 				const isLight = choice === 'light' || (choice === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
 				document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+				document.documentElement.dataset.view = location.hash === '#notes' ? 'notes' : 'song';
 			})();
 		</script>
 	</head>
 	<body>
 		<header>
-			<a href={withBase('')}>
+			<a href={withBase('')} class="home">
 				<img src={withBase('favicon.svg')} alt="" width="20" height="20" />
 				Phazite
 			</a>
+			<nav class="views" aria-label="Views">
+				<a href="#song">Song</a>
+				<a href="#notes">Notes <span id="count" class="count"></span></a>
+			</nav>
 		</header>
 
 		<main>
-			<h1>{song.title}</h1>
-			<p class="version">{song.version.name} · {date}</p>
+			{/* Both views start here. */}
+			<div class="head" id="notes">
+				<div>
+					<h1 id="song">{song.title}</h1>
+					<p class="version">{song.version.name} · {date}</p>
+				</div>
+				<button type="button" id="copy" class="pz-button in-notes" hidden>
+					<LucideIcon name="copy" />
+					<span>Copy notes</span>
+				</button>
+			</div>
+			<p id="how" class="hint in-song">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
+			<p id="kept" class="hint" hidden>
+				<span></span>{' '}
+				<span class="in-song">Copy them from <a href="#notes">Notes</a> to send them.</span>
+				<span class="in-notes">Copy them to send them.</span>
+			</p>
+			<textarea id="text-to-copy" class="text-to-copy in-notes" rows="6" aria-label="Your notes as text" readonly hidden
+			></textarea>
 
-			<p id="discarded" class="offer" hidden><span></span> <button type="button" class="link">Undo</button></p>
-
-			<form id="writing" class="writing" hidden>
-				<div class="field">
-					<div class="caption">
-						<label for="note-time">Time</label>
-						<button type="button" id="use-current" class="link" hidden>Use current time</button>
-					</div>
-					<div class="where">
+			{/* Over the pointer: the note that is open or being written, or what was deleted or cancelled, to have back. */}
+			<div class="place">
+				<div id="card" class="bubble" role="group" aria-label="Note" tabindex="-1" hidden></div>
+				<form id="writing" class="bubble in-song" hidden>
+					<div class="when">
 						<button type="button" id="time-back" class="pz-button" aria-label="A tenth of a second back">−</button>
 						<input
 							id="note-time"
@@ -67,40 +86,33 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 							autocomplete="off"
 							spellcheck="false"
 							enterkeyhint="next"
+							aria-label="Time"
 							aria-describedby="note-place"
 						/>
 						<button type="button" id="time-on" class="pz-button" aria-label="A tenth of a second on">+</button>
-						<div id="note-place">
-							<strong id="note-bar"></strong>
-							<span id="note-section"></span>
-						</div>
+						<span id="note-place"><strong id="note-bar"></strong> <span id="note-section"></span></span>
 					</div>
-				</div>
-				<label class="field">
-					Note
-					<textarea id="note-text" rows="2" maxlength="2000" required></textarea>
-				</label>
-				<label class="field">
-					Your name
-					<input id="note-name" type="text" maxlength="60" autocomplete="nickname" />
-				</label>
-				<div class="actions">
-					<button type="submit" class="pz-button primary">Save note</button>
-					<button type="button" id="cancel" class="pz-button">Cancel</button>
-				</div>
-			</form>
+					<textarea id="note-text" rows="2" maxlength="2000" aria-label="Note" placeholder="Write a note" required
+					></textarea>
+					<div class="who">
+						<input
+							id="note-name"
+							type="text"
+							maxlength="60"
+							autocomplete="nickname"
+							aria-label="Your name"
+							placeholder="Your name"
+						/>
+						<button type="submit" class="pz-button primary">Save</button>
+					</div>
+					<button type="button" id="cancel" class="close" aria-label="Cancel"><LucideIcon name="x" /></button>
+				</form>
+			</div>
 
-			<section class="notes" aria-labelledby="notes-title">
-				<div class="head">
-					<h2 id="notes-title">Notes</h2>
-					<button type="button" id="copy" class="pz-button" hidden>
-						<LucideIcon name="copy" />
-						<span>Copy notes</span>
-					</button>
-				</div>
-				<p id="hint" class="hint">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
-				<ol id="notes"></ol>
-				<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Your notes as text" readonly hidden></textarea>
+			<section class="notes in-notes" aria-label="Notes">
+				<div id="people" class="people" role="group" aria-label="Whose notes" hidden></div>
+				<div id="list"></div>
+				<p id="none" class="hint" hidden>No notes yet. <a href="#song">Go to the song</a> to add one.</p>
 			</section>
 		</main>
 
@@ -123,36 +135,59 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 						<path class="icon-pause" d="M7.5 5.5v13M16.5 5.5v13"></path>
 					</svg>
 				</button>
-				<button type="button" id="add" class="pz-button">
+				<button type="button" id="add" class="pz-button in-song">
 					<LucideIcon name="message-square" />
-					Add note
+					<span>Add note</span>
 				</button>
+				<div class="steps in-notes">
+					<button type="button" id="previous" class="pz-button" aria-label="Previous note">
+						<LucideIcon name="chevron-left" />
+						Previous
+					</button>
+					<button type="button" id="next" class="pz-button" aria-label="Next note">
+						Next
+						<LucideIcon name="chevron-right" />
+					</button>
+				</div>
 			</div>
 		</section>
 
 		<audio id="sound" src={sound} preload="metadata"></audio>
-		<noscript><style>.dock, .notes { display: none; }</style><audio src={sound} controls></audio></noscript>
+		<noscript><style>.dock, .views, .hint { display: none; }</style><audio src={sound} controls></audio></noscript>
 
 		<template id="note">
-			<li class="note" tabindex="-1">
-				<button type="button" class="at">
-					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>
-					<span class="time"></span>{' '}<span class="place"></span>
-				</button>
+			<div class="note" tabindex="-1">
+				<button type="button" class="time"></button>
+				<span class="bar"></span>
 				<p class="text"></p>
 				<div class="foot">
 					<span class="name"></span>
 					<button type="button" class="link edit">Edit</button>
 					<button type="button" class="link delete">Delete</button>
 				</div>
-			</li>
+			</div>
 		</template>
 
-		<template id="note-removed">
-			<li class="offer">Note deleted. <button type="button" class="link">Undo</button></li>
+		<template id="offer">
+			<p class="offer"><span></span> <button type="button" class="link">Undo</button></p>
 		</template>
 
-		<script is:inline type="application/json" id="song" set:html={JSON.stringify(song).replaceAll('<', '\\u003c')} />
+		<template id="part">
+			<section class="part">
+				<h2></h2>
+				<ol></ol>
+			</section>
+		</template>
+
+		<template id="person">
+			<button type="button"><span class="name"></span> <span class="count"></span></button>
+		</template>
+
+		<template id="close">
+			<button type="button" class="close" aria-label="Close"><LucideIcon name="x" /></button>
+		</template>
+
+		<script is:inline type="application/json" id="data" set:html={JSON.stringify(song).replaceAll('<', '\\u003c')} />
 		<script>
 			import '../listen/listen';
 		</script>

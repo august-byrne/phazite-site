@@ -2,14 +2,8 @@
 // The listening page's player: plays the song, goes to a moment of it, and holds it at one while a hand moves it. What
 // shows where the song is (timeline.ts) follows it.
 
+import { find, setAttribute } from './page';
 import { clampTime, type Song } from './song';
-
-/** An element the page has. */
-export function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = document) {
-	const element = within.querySelector<T>(selector);
-	if (!element) throw new Error(`The page has no ${selector}.`);
-	return element;
-}
 
 const sound = find<HTMLAudioElement>('#sound');
 const source = sound.src;
@@ -213,7 +207,7 @@ export class Player {
 		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > 0.05) this.from = undefined;
 		this.freeStuck();
 		button.classList.toggle('waiting', this.isPlaying && !this.isHeld && this.speed === 0);
-		setLabel(button, this.isPlaying ? 'Pause' : 'Play');
+		setAttribute(button, 'aria-label', this.isPlaying ? 'Pause' : 'Play');
 
 		this.onMove();
 	}
@@ -251,8 +245,4 @@ export class Player {
 		}
 		this.isTaking = false;
 	}
-}
-
-function setLabel(element: Element, label: string) {
-	if (element.ariaLabel !== label) element.ariaLabel = label;
 }

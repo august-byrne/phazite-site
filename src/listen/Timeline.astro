@@ -78,16 +78,7 @@ const { song } = Astro.props;
 		text-align: end;
 	}
 
-	/* The sections' colours, as the app's default look has them (Phazite's resources/design/porcelain-dark.tokens.json). */
 	#strip {
-		--section-skyBlue: #57b2cf;
-		--section-orange: #d9963d;
-		--section-bluishGreen: #4aa88a;
-		--section-yellow: #d7c65c;
-		--section-blue: #4a74c9;
-		--section-vermilion: #cf5f45;
-		--section-reddishPurple: #b979a6;
-		--section-gray: #9da2a6;
 		width: calc(100% - 2 * var(--inset));
 		height: var(--wave);
 		margin-inline: var(--inset);
@@ -109,7 +100,7 @@ const { song } = Astro.props;
 		pointer-events: none;
 	}
 
-	#place:focus-visible + #strip {
+	#place:focus:not(.pressed) + #strip {
 		outline: 2px solid var(--pz-focus);
 		outline-offset: -2px;
 	}
