@@ -136,30 +136,46 @@ h1 {
 	background: var(--pz-surface);
 }
 
+/* A note's time, and beside it, or below where text is large, the bar and the section that moment is in. */
 .where {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.5rem;
-	color: var(--pz-text-bright);
-	font-weight: 600;
 }
 
 .where .pz-button {
+	flex: none;
 	justify-content: center;
 	width: 2.75rem;
 	height: 2.75rem;
 	padding: 0;
 	font-size: 1.25rem;
 	line-height: 1;
+	/* Held, on a phone too. */
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+#note-place {
+	display: grid;
+	flex: 1 1 2.75rem;
+	min-width: 0;
+	margin-inline-start: 0.25rem;
+	font-size: 0.875rem;
+	line-height: 1.35;
+	white-space: nowrap;
+}
+
+#note-bar {
+	color: var(--pz-text-bright);
+	font-weight: 600;
 }
 
 #note-section {
 	overflow: hidden;
-	min-width: 0;
-	color: var(--pz-text-muted);
-	font-weight: 400;
 	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .writing input,
@@ -185,15 +201,11 @@ h1 {
 	outline-offset: -1px;
 }
 
-#note-bar {
-	width: 4rem;
+.writing #note-time {
+	width: 5.5rem;
 	padding-inline: 0.25rem;
+	font-variant-numeric: tabular-nums;
 	text-align: center;
-	appearance: textfield;
-}
-
-#note-bar::-webkit-inner-spin-button {
-	display: none;
 }
 
 .field {
@@ -203,8 +215,22 @@ h1 {
 	font-size: 0.875rem;
 }
 
-.field > * {
+.field > :not(.caption) {
 	font-size: 1rem;
+}
+
+/* As wide as what is under it: two buttons, and the time between them. */
+.caption {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 12rem;
+}
+
+/* As high as a thumb needs, but no reason for the line to be. */
+.caption .link {
+	margin: -0.75rem -0.5rem;
+	color: var(--pz-link);
 }
 
 .actions {
@@ -259,12 +285,12 @@ ol {
 	background: var(--pz-surface);
 }
 
-/* As the song passes its bar. */
+/* As the song comes to it. */
 .note.heard {
 	background: color-mix(in srgb, var(--pz-accent) 28%, var(--pz-surface));
 }
 
-.heard :is(.at, .name) {
+.heard :is(.at, .place, .name) {
 	color: var(--pz-text-bright);
 }
 
@@ -297,6 +323,16 @@ ol {
 	text-align: start;
 	overflow-wrap: anywhere;
 	cursor: pointer;
+}
+
+.time {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.place {
+	color: var(--pz-text-muted);
+	font-weight: 400;
 }
 
 .at svg {
@@ -500,7 +536,7 @@ footer a {
 
 	.note {
 		display: grid;
-		grid-template-columns: 12rem minmax(0, 1fr) auto;
+		grid-template-columns: 17rem minmax(0, 1fr) auto;
 		column-gap: 1rem;
 		padding-block: 0.5rem;
 	}

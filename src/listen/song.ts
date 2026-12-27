@@ -40,11 +40,24 @@ export function countBars(song: Pick<Song, 'bars'>) {
 	return song.bars.length - 1;
 }
 
+/** The nearest moment in the song that something can be heard from: at its very end nothing is left. */
+export function clampTime(song: Pick<Song, 'seconds'>, seconds: number) {
+	return Math.min(Math.max(seconds, 0), song.seconds - 0.1);
+}
+
 /** The bar a moment is in, from 1. What rings on after the last bar is still in it. */
 export function getBarAt(song: Pick<Song, 'bars'>, seconds: number) {
-	// A browser sent to a bar's start may go to a frame of the MP3 (26 ms) before it.
+	// A bar's start is in it as it is written, to a hundredth of a second, too.
 	const next = song.bars.findIndex((start) => start > seconds + 0.03);
 	return next === -1 ? countBars(song) : Math.min(Math.max(next, 1), countBars(song));
+}
+
+/** How far into its bar a moment is, from 0 to 1. */
+export function getPartAt(song: Pick<Song, 'bars'>, seconds: number) {
+	const bar = getBarAt(song, seconds);
+	const start = song.bars[bar - 1] ?? 0;
+	const end = song.bars[bar] ?? start;
+	return Math.min(Math.max((seconds - start) / (end - start), 0), 1);
 }
 
 export function getSectionAt(song: Pick<Song, 'sections'>, bar: number) {
@@ -61,4 +74,17 @@ export function describeBar(song: Pick<Song, 'sections'>, bar: number) {
 export function formatTime(seconds: number) {
 	const whole = Math.floor(seconds);
 	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** A time to a hundredth of a second, "1:02.34", rounded down as the shorter one is. */
+export function formatExactTime(seconds: number) {
+	const hundredths = Math.floor(seconds * 100 + 1e-6);
+	return `${formatTime(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}`;
+}
+
+/** Reads a time as someone may type it, as the app does: "83.5", "1:23.5", "1:02:03". Nothing for text that isn't one. */
+export function parseTime(text: string) {
+	const time = text.trim().replace(',', '.');
+	if (!/^(\d+:){0,2}\d+(\.\d*)?$/.test(time)) return undefined;
+	return time.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0);
 }

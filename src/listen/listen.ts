@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the listening page does (src/pages/listen.astro): the player (player.ts), and the listener's notes, each written
-// at a bar, kept in their browser (notes.ts) and lit as the song passes it.
+// at a moment of the song, kept in their browser (notes.ts) and lit as the song comes to it.
 
-import { countNotes, keep, Notes, readKept, writeNotes, type Note } from './notes';
+import { countNotes, keep, Notes, readKept, sort, writeNotes, type Note } from './notes';
 import { find, Player } from './player';
-import { countBars, describeBar, getSectionAt, type Song } from './song';
+import {
+	clampTime,
+	describeBar,
+	formatExactTime,
+	getBarAt,
+	getPartAt,
+	getSectionAt,
+	parseTime,
+	type Song,
+} from './song';
 
 /** A note being written: the one with this ID again, or a new one. */
-type Draft = Pick<Note, 'bar' | 'text' | 'name'> & { id?: string };
+type Draft = Pick<Note, 'at' | 'text' | 'name'> & { id?: string };
 
 const song = JSON.parse(find('#song').textContent ?? '') as Omit<Song, 'waveform'>;
 const player = new Player(song);
@@ -15,9 +24,13 @@ const notes = new Notes(song.id);
 const keptName = 'phazite-listener';
 const keptDraft = `phazite-draft-${song.id}`;
 
+const bars = [...document.querySelectorAll<HTMLElement>('.bar')];
 const list = find('#notes');
 const form = find<HTMLFormElement>('#writing');
-const barField = find<HTMLInputElement>('#note-bar');
+const timeField = find<HTMLInputElement>('#note-time');
+const earlier = find('#time-back');
+const later = find('#time-on');
+const useCurrent = find('#use-current');
 const textField = find<HTMLTextAreaElement>('#note-text');
 const nameField = find<HTMLInputElement>('#note-name');
 const discarded = find('#discarded');
@@ -35,47 +48,47 @@ const barsLit = 4;
 
 function showNotes() {
 	const all = notes.getAll();
-	const shown = removed ? [...all, removed].sort((a, b) => a.bar - b.bar || a.made - b.made) : all;
+	const shown = removed ? sort([...all, removed]) : all;
 	list.replaceChildren(...shown.map((note) => (note === removed ? makeRemovedItem(note) : makeItem(note))));
 	placeForm();
 	showDiscarded();
+	showPlaces();
 
-	document.querySelectorAll<HTMLElement>('.bar').forEach((element) => {
-		element.classList.toggle('noted', all.some((note) => String(note.bar) === element.dataset.bar));
-	});
 	find('#copy').hidden = all.length === 0;
 	find('#text-to-copy').hidden = true;
 	find('#hint').textContent =
 		all.length === 0
-			? 'Add a note while the song plays and it goes to the bar you hear.'
+			? 'Add a note while the song plays and it goes to the moment you hear.'
 			: notes.areKept
 				? 'Your notes are only in this browser. Copy them to send them.'
 				: 'Your notes are gone once this page closes. Copy them to keep them.';
-	showHeard();
+	followSong();
 }
 
 function makeItem(note: Note) {
 	const item = clone('#note');
-	const place = describeBar(song, note.bar);
+	const time = formatExactTime(note.at);
+	const place = describeBar(song, getBarAt(song, note.at));
 	const version = note.version === song.version.name ? '' : note.version;
 	item.id = `note-${note.id}`;
-	item.dataset.bar = String(note.bar);
+	item.dataset.at = String(note.at);
+	find('.time', item).textContent = time;
 	find('.place', item).textContent = place;
 	find('.text', item).textContent = note.text;
 	find('.name', item).textContent = [note.name, version].filter(Boolean).join(' · ');
 	const play = find('.at', item);
-	play.ariaLabel = `Play from ${place}`;
+	play.ariaLabel = `Play from ${time} ${place}`;
 	play.addEventListener('click', () => {
-		player.goTo(note.bar);
+		player.goTo(note.at);
 		player.play();
 	});
 	const edit = find('.edit', item);
-	edit.ariaLabel = `Edit the note at bar ${note.bar}`;
+	edit.ariaLabel = `Edit the note at ${time}`;
 	edit.addEventListener('click', () => {
-		openForm({ id: note.id, bar: note.bar, text: note.text, name: note.name });
+		openForm({ id: note.id, at: note.at, text: note.text, name: note.name });
 	});
 	const remove = find('.delete', item);
-	remove.ariaLabel = `Delete the note at bar ${note.bar}`;
+	remove.ariaLabel = `Delete the note at ${time}`;
 	remove.addEventListener('click', () => {
 		notes.remove(note.id);
 		removed = note;
@@ -105,13 +118,43 @@ function showItem(note: Note) {
 	item?.scrollIntoView({ block: 'nearest' });
 }
 
-/** Lights the notes the song has just come to. */
-function showHeard() {
-	const last = notes.getAll().findLast((note) => note.bar <= player.bar);
-	const heard = last && player.bar - last.bar < barsLit ? String(last.bar) : undefined;
+/** Lights the notes the song has just come to, and offers its time to the one being written, unless that has it. */
+function followSong() {
+	const last = notes.getAll().findLast((note) => note.at <= player.seconds);
+	const heard = last && player.bar - getBarAt(song, last.at) < barsLit ? String(last.at) : undefined;
 	list.querySelectorAll<HTMLElement>('.note').forEach((item) => {
-		item.classList.toggle('heard', item.dataset.bar === heard);
+		item.classList.toggle('heard', item.dataset.at === heard);
 	});
+
+	const time = formatExactTime(clampTime(song, player.seconds));
+	useCurrent.hidden = !writing || (!player.isPlaying && time === formatExactTime(writing.at));
+}
+
+/** Marks the song where the notes are, and, with a ring, where the one being written goes. */
+function showPlaces() {
+	bars.forEach((bar) => {
+		bar.classList.remove('chosen');
+		find('.marks', bar).replaceChildren();
+	});
+	for (const note of notes.getAll()) if (note.id !== writing?.id) mark(note.at);
+	if (!writing) return;
+	const bar = getBarAt(song, writing.at);
+	mark(writing.at).className = 'ring';
+	bars[bar - 1]?.classList.add('chosen');
+	find('#note-bar').textContent = `Bar ${bar}`;
+	find('#note-section').textContent = getSectionAt(song, bar)?.name ?? '';
+}
+
+function mark(at: number) {
+	const element = document.createElement('i');
+	element.style.setProperty('--part', getPartAt(song, at).toFixed(4));
+	find('.marks', bars[getBarAt(song, at) - 1]).append(element);
+	return element;
+}
+
+/** A moment in words: "0:31.48, Bar 17, Drop". */
+function describe(at: number) {
+	return `${formatExactTime(at)}, ${describeBar(song, getBarAt(song, at))}`;
 }
 
 //==============================================================================
@@ -123,19 +166,23 @@ function openForm(draft: Draft) {
 	else write(draft);
 }
 
-/** Shows the form for a note. The song waits while it is written, and goes on after. */
+/** Shows the form for a note. */
 function write(draft: Draft) {
-	if (player.isPlaying) {
-		goesOn = true;
-		player.pause();
-	}
-	writing = { ...draft };
-	barField.value = String(draft.bar);
+	holdSong();
+	writing = { ...draft, at: clampTime(song, draft.at) };
+	timeField.value = formatExactTime(writing.at);
 	textField.value = draft.text;
 	nameField.value = draft.name;
+	keepDraft();
 	showNotes();
-	showDraft();
 	textField.focus();
+}
+
+/** Has the song wait while a note is written. It goes on after. */
+function holdSong() {
+	if (!player.isPlaying) return;
+	goesOn = true;
+	player.pause();
 }
 
 /** Whether the form holds something its listener wrote and hasn't saved. */
@@ -144,31 +191,44 @@ function isWritten() {
 	const text = writing.text.trim();
 	const name = writing.name.trim();
 	const before = notes.find(writing.id);
-	return before ? text !== before.text || name !== before.name || writing.bar !== before.bar : text !== '';
+	if (!before) return text !== '';
+	// Times are alike if they are written alike: a tenth on and a tenth back may differ by a rounding error.
+	const isMoved = formatExactTime(writing.at) !== formatExactTime(before.at);
+	return isMoved || text !== before.text || name !== before.name;
 }
 
-/** Keeps the form as it is, in case the page closes, and shows the bar it is about. */
-function showDraft() {
+/** Keeps the form as it is, in case the page closes. */
+function keepDraft() {
 	if (writing) {
-		const bar = Number(barField.value);
-		if (Number.isInteger(bar) && bar >= 1 && bar <= countBars(song)) writing.bar = bar;
 		writing.text = textField.value;
 		writing.name = nameField.value;
 	}
 	keep(keptDraft, isWritten() ? writing : undefined);
-	find('#note-section').textContent = writing ? (getSectionAt(song, writing.bar)?.name ?? '') : '';
-	document.querySelectorAll<HTMLElement>('.bar').forEach((element) => {
-		element.classList.toggle('chosen', element.dataset.bar === String(writing?.bar));
-	});
 }
 
-/** Moves the note this many bars on, as far as the song goes. */
-function moveNote(bars: number) {
+/** Moves the note to a moment, and the song with it, to hear the place. */
+function moveNote(at: number) {
 	if (!writing) return;
-	const bar = Math.min(Math.max(writing.bar + bars, 1), countBars(song));
-	barField.value = String(bar);
-	showDraft();
-	say(describeBar(song, bar));
+	writing.at = clampTime(song, at);
+	timeField.value = formatExactTime(writing.at);
+	keepDraft();
+	showPlaces();
+	player.goTo(writing.at);
+	say(describe(writing.at));
+}
+
+/** Moves the note to the time typed. Text that isn't one gives way to the time it has. */
+function takeTime() {
+	if (!writing || timeField.value === formatExactTime(writing.at)) return;
+	const typed = parseTime(timeField.value);
+	if (typed === undefined) timeField.value = formatExactTime(writing.at);
+	else moveNote(typed);
+}
+
+/** Moves the note this many seconds on. */
+function step(seconds: number) {
+	takeTime();
+	if (writing) moveNote(writing.at + seconds);
 }
 
 /** Puts the form where the note is that it changes, or, for a new one, under the song. */
@@ -186,11 +246,12 @@ function showDiscarded() {
 	if (!thrownAway) return;
 	const changed = notes.find(thrownAway.id);
 	find('span', discarded).textContent = changed
-		? `Change to the note at bar ${changed.bar} not saved.`
-		: `Note at bar ${thrownAway.bar} not saved.`;
+		? `Change to the note at ${formatExactTime(changed.at)} not saved.`
+		: `Note at ${formatExactTime(thrownAway.at)} not saved.`;
 }
 
 function save() {
+	takeTime();
 	const text = textField.value.trim();
 	if (!writing || !text) {
 		textField.focus();
@@ -199,7 +260,7 @@ function save() {
 	const before = notes.find(writing.id);
 	const note: Note = {
 		id: writing.id ?? makeID(),
-		bar: writing.bar,
+		at: writing.at,
 		text,
 		name: nameField.value.trim(),
 		version: before?.version ?? song.version.name,
@@ -210,7 +271,7 @@ function save() {
 	keep(keptName, note.name);
 	stopWriting();
 	showItem(note);
-	say(`Note saved at bar ${note.bar}.`);
+	say(`Note saved at ${formatExactTime(note.at)}.`);
 }
 
 function cancel() {
@@ -226,14 +287,16 @@ function cancel() {
 
 function stopWriting() {
 	writing = undefined;
-	showDraft();
+	keepDraft();
 	showNotes();
 	if (goesOn) player.play();
 	goesOn = false;
 }
 
 find('#add').addEventListener('click', () => {
-	openForm({ bar: player.bar, text: '', name: readKept<string>(keptName) ?? '' });
+	// First, so that the note is right where the song waits.
+	holdSong();
+	openForm({ at: player.seconds, text: '', name: readKept<string>(keptName) ?? '' });
 });
 form.addEventListener('submit', (event) => {
 	event.preventDefault();
@@ -244,11 +307,31 @@ form.addEventListener('keydown', (event) => {
 	if (event.key === 'Escape') cancel();
 	else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save();
 });
-form.addEventListener('input', showDraft);
-barField.addEventListener('change', () => moveNote(0));
+form.addEventListener('input', keepDraft);
+// Selected, to type another over it: after the press that comes to it, which in WebKit puts the caret there last.
+timeField.addEventListener('focus', () => setTimeout(() => timeField.select()));
+timeField.addEventListener('change', takeTime);
+timeField.addEventListener('keydown', (event) => {
+	if (event.key === 'ArrowUp') step(0.1);
+	else if (event.key === 'ArrowDown') step(-0.1);
+	else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+		takeTime();
+		textField.focus();
+	} else return;
+	event.preventDefault();
+});
+useCurrent.addEventListener('click', (event) => {
+	holdSong();
+	moveNote(player.seconds);
+	// The button is gone now. The keyboard, if that pressed it, goes on in the field.
+	if (event.detail === 0) timeField.focus();
+});
+whileHeld(earlier, () => step(-0.1));
+whileHeld(later, () => step(0.1));
+// Pressed, these leave the keyboard where it is, so that a listener can go on writing.
+for (const button of [earlier, later, useCurrent])
+	button.addEventListener('mousedown', (event) => event.preventDefault());
 find('#cancel').addEventListener('click', cancel);
-find('#bar-back').addEventListener('click', () => moveNote(-1));
-find('#bar-on').addEventListener('click', () => moveNote(1));
 find('button', discarded).addEventListener('click', () => {
 	const draft = thrownAway;
 	thrownAway = isWritten() ? writing : undefined;
@@ -279,6 +362,28 @@ find('#copy').addEventListener('click', async () => {
 
 //==============================================================================
 
+/** Has a button do what it does with a press, and over and over while it is held. */
+function whileHeld(button: HTMLElement, act: () => void) {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let hasActed = false;
+	const again = () => {
+		if (button.offsetParent === null) return;
+		act();
+		hasActed = true;
+		timer = setTimeout(again, 60);
+	};
+	button.addEventListener('pointerdown', (event) => {
+		hasActed = false;
+		if (event.button === 0) timer = setTimeout(again, 400);
+	});
+	for (const event of ['pointerup', 'pointerleave', 'pointercancel'] as const)
+		button.addEventListener(event, () => clearTimeout(timer));
+	button.addEventListener('click', (event) => {
+		// A hold ends with a click too, which does nothing more. One with the keyboard ends none.
+		if (!hasActed || event.detail === 0) act();
+	});
+}
+
 function say(text: string) {
 	find('#message').textContent = text;
 }
@@ -291,7 +396,7 @@ function makeID() {
 	return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 }
 
-player.onBar = showHeard;
+player.onMove = followSong;
 player.onPlay = () => (goesOn = false);
 window.addEventListener('storage', (event) => {
 	if (event.key !== notes.keptAs) return;
@@ -300,5 +405,5 @@ window.addEventListener('storage', (event) => {
 });
 
 const kept = readKept<Draft>(keptDraft);
-if (typeof kept?.text === 'string' && typeof kept.name === 'string' && Number.isInteger(kept.bar)) write(kept);
+if (typeof kept?.text === 'string' && typeof kept.name === 'string' && Number.isFinite(kept.at)) write(kept);
 else showNotes();

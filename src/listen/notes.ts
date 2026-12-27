@@ -2,18 +2,18 @@
 // A listener's notes on a song (src/pages/listen.astro): kept in their browser and nowhere else, and written out as the
 // text they send.
 
-import { countBars, describeBar, formatTime, type Song } from './song';
+import { describeBar, formatExactTime, getBarAt, type Song } from './song';
 
 export interface Note {
 	id: string;
-	/** The bar it is about, from 1. */
-	bar: number;
+	/** The moment it is about, in seconds from the song's start. */
+	at: number;
 	text: string;
 	/** Who wrote it, if they said. */
 	name: string;
 	/** The version of the song it was written about, by its name. */
 	version: string;
-	/** When it was written, in milliseconds: notes at the same bar are in this order. */
+	/** When it was written, in milliseconds: notes at the same moment are in this order. */
 	made: number;
 }
 
@@ -90,10 +90,9 @@ export function writeNotes(song: Pick<Song, 'title' | 'version' | 'bars' | 'sect
 	const names = new Set(notes.map((note) => note.name));
 	const from = names.size === 1 && notes[0]?.name ? ` from ${notes[0].name}` : '';
 	const lines = notes.map((note) => {
-		const time = formatTime(song.bars[Math.min(note.bar, countBars(song)) - 1] ?? 0);
 		const version = note.version === song.version.name ? '' : `, ${note.version}`;
 		const who = !from && note.name ? `${note.name}: ` : '';
-		return `${describeBar(song, note.bar)} (${time}${version}): ${who}${note.text}`;
+		return `${formatExactTime(note.at)} (${describeBar(song, getBarAt(song, note.at))}${version}): ${who}${note.text}`;
 	});
 	return [`${song.title}, ${song.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
 }
@@ -102,16 +101,17 @@ export function countNotes(count: number) {
 	return count === 1 ? '1 note' : `${count} notes`;
 }
 
-function sort(notes: Note[]) {
-	return notes.sort((a, b) => a.bar - b.bar || a.made - b.made);
+/** Puts notes in the song's order. */
+export function sort(notes: Note[]) {
+	return notes.sort((a, b) => a.at - b.at || a.made - b.made);
 }
 
 function isNote(value: unknown): value is Note {
 	const note = value as Note | null;
 	return (
 		typeof note?.id === 'string' &&
-		Number.isInteger(note.bar) &&
-		note.bar >= 1 &&
+		Number.isFinite(note.at) &&
+		note.at >= 0 &&
 		typeof note.text === 'string' &&
 		typeof note.name === 'string' &&
 		typeof note.version === 'string' &&

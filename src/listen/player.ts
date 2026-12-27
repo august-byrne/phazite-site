@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The listening page's player: plays the song, shows where it is, over the rows of bars and beside the play button, and
-// goes to the bar that is tapped or that the arrow keys pick.
+// goes to the bar that is tapped or that the arrow keys pick, or to a note's moment.
 
-import { countBars, describeBar, formatTime, getBarAt, getSectionAt, type Song } from './song';
+import { clampTime, describeBar, formatTime, getBarAt, getPartAt, getSectionAt, type Song } from './song';
 
 /** An element the page has. */
 export function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = document) {
@@ -21,8 +21,8 @@ const trouble = find('#trouble');
 export class Player {
 	/** The bar that plays, or would, from 1. */
 	bar = 0;
-	/** Called when that is another one. */
-	onBar = () => {};
+	/** Called when the song may be elsewhere: with each frame while it plays. */
+	onMove = () => {};
 	/** Called when the song starts, with a press here or, say, on a headset. */
 	onPlay = () => {};
 
@@ -41,12 +41,12 @@ export class Player {
 	/** Whether the song plays once it is where it should go in that file. */
 	private goesOn = false;
 
-	constructor(private readonly song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>) {
+	constructor(private readonly song: Omit<Song, 'waveform'>) {
 		button.addEventListener('click', () => this.press());
-		slider.addEventListener('input', () => this.goTo(Number(slider.value)));
+		slider.addEventListener('input', () => this.goToBar(Number(slider.value)));
 		find('.bars').addEventListener('click', (event) => {
 			const bar = (event.target as Element).closest<HTMLElement>('.bar');
-			if (bar) this.goTo(Number(bar.dataset.bar));
+			if (bar) this.goToBar(Number(bar.dataset.bar));
 		});
 		// Space plays and stops, but where it already presses or types something.
 		document.addEventListener('keydown', (event) => {
@@ -57,7 +57,7 @@ export class Player {
 		});
 
 		for (const event of ['play', 'seeking', 'waiting'] as const)
-			sound.addEventListener(event, () => (this.from = sound.currentTime));
+			sound.addEventListener(event, () => (this.from = this.seconds));
 		for (const event of ['play', 'pause', 'timeupdate', 'seeking'] as const)
 			sound.addEventListener(event, () => this.show());
 		sound.addEventListener('play', () => {
@@ -86,12 +86,19 @@ export class Player {
 		return !sound.paused || this.goesOn;
 	}
 
+	/** Where the song is, in seconds: right where it was sent, though a browser may go to a frame of the MP3 (26 ms) before. */
+	get seconds() {
+		if (this.next !== undefined) return this.next;
+		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) < 0.03) return this.from;
+		return sound.currentTime;
+	}
+
 	play() {
 		this.onPlay();
 		// After trouble, from the start: its file again.
 		if (!trouble.hidden) {
 			trouble.hidden = true;
-			this.next = this.getSeconds();
+			this.next = this.seconds;
 			this.isWhole = false;
 			this.takesLeft = 2;
 			sound.src = source;
@@ -110,11 +117,15 @@ export class Player {
 		this.show();
 	}
 
-	/** Goes to a bar's start, and plays on from there if the song plays. */
-	goTo(bar: number) {
-		this.next = this.song.bars[Math.min(Math.max(bar, 1), countBars(this.song)) - 1] ?? 0;
+	/** Goes to a moment, in seconds, and plays on from there if the song plays. */
+	goTo(seconds: number) {
+		this.next = clampTime(this.song, seconds);
 		this.arrive();
 		this.show();
+	}
+
+	private goToBar(bar: number) {
+		this.goTo(this.song.bars[bar - 1] ?? 0);
 	}
 
 	/** Goes where the song should, once the browser can, and on from there. */
@@ -132,6 +143,7 @@ export class Player {
 			else this.fail();
 			return;
 		}
+		this.from = this.next;
 		this.next = undefined;
 		if (this.goesOn) this.start();
 		this.goesOn = false;
@@ -152,10 +164,6 @@ export class Player {
 		else this.play();
 	}
 
-	private getSeconds() {
-		return this.next ?? sound.currentTime;
-	}
-
 	/** Shows where the song is: once, and with each frame while it plays. */
 	private show() {
 		cancelAnimationFrame(this.frame);
@@ -168,15 +176,12 @@ export class Player {
 		button.classList.toggle('waiting', this.isPlaying && isWaiting);
 		setLabel(button, this.isPlaying ? 'Pause' : 'Play');
 
-		const seconds = this.getSeconds();
+		const { seconds } = this;
 		const bar = getBarAt(this.song, seconds);
 		if (bar !== this.bar) this.showBar(bar);
-
-		const start = this.song.bars[bar - 1] ?? 0;
-		const end = this.song.bars[bar] ?? start;
-		const part = Math.min(Math.max((seconds - start) / (end - start), 0), 1);
-		playhead.style.setProperty('--part', part.toFixed(4));
+		playhead.style.setProperty('--part', getPartAt(this.song, seconds).toFixed(4));
 		setText(find('#time'), formatTime(seconds));
+		this.onMove();
 	}
 
 	private showBar(bar: number) {
@@ -193,7 +198,6 @@ export class Player {
 		setText(find('#section'), getSectionAt(this.song, bar)?.name ?? '');
 		slider.value = String(bar);
 		slider.setAttribute('aria-valuetext', describeBar(this.song, bar));
-		this.onBar();
 	}
 
 	/** Tries again, with the whole file, if the sound failed: twice, as WebKitGTK may refuse that file at first. */

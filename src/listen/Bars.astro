@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A song laid out in rows of bars, as music on a page: a phone shows 16 bars in a row, a wider screen 32. Over the
 // waveform are its sections, in the app's colours for them, and the bars' numbers. The bar that plays holds the playhead,
-// which src/listen/player.ts moves; which bars have notes, src/listen/listen.ts says.
+// which src/listen/player.ts moves; the notes' marks under the bars are src/listen/listen.ts's.
 import { countBars, getSectionAt, type Song } from './song';
 
 interface Props {
@@ -68,7 +68,7 @@ function getLabels(bar: number) {
 				<svg viewBox={`0 0 ${slices} 200`} preserveAspectRatio="none">
 					<path d={drawWave(bar)} />
 				</svg>
-				<i class="mark" />
+				<div class="marks" />
 				{bar === 1 && (
 					<div class="playhead" id="playhead">
 						<svg viewBox={`0 0 ${slices} 200`} preserveAspectRatio="none">
@@ -213,19 +213,23 @@ function getLabels(bar: number) {
 		content: '';
 	}
 
-	.mark {
-		display: block;
+	.marks {
+		position: relative;
+		height: 0.5rem;
+	}
+
+	.marks :global(i) {
+		position: absolute;
+		left: calc(var(--part) * 100% - 0.25rem);
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
-	}
-
-	.noted .mark {
 		background: var(--pz-link);
 	}
 
-	/* The bar the note being written is about. */
-	.chosen .mark {
+	/* Where the note being written goes, over any other there. */
+	.marks :global(.ring) {
+		background: var(--pz-background);
 		box-shadow: inset 0 0 0 2px var(--pz-link);
 	}
 
@@ -247,7 +251,7 @@ function getLabels(bar: number) {
 		}
 	}
 
-	/* A wash over that bar, and over the one under the pointer. */
+	/* A wash over the bar that note goes in, and over the one under the pointer. */
 	.bar::before {
 		position: absolute;
 		inset: calc(1.375rem + 3px) 0 0.5rem;
