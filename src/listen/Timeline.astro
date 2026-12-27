@@ -1,0 +1,116 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The song on a strip that slides under a pointer, and over that where it is. src/listen/timeline.ts draws and moves it,
+// as it does the map of the whole song, #map, which the page has beside its play button.
+import { countBars, describeBar, formatTime, getSectionAt, type Song } from './song';
+
+interface Props {
+	song: Song;
+}
+
+const { song } = Astro.props;
+---
+
+<div class="timeline">
+	<div class="readout">
+		<span class="here"><strong id="bar">Bar 1</strong> <span id="section">{getSectionAt(song, 1)?.name}</span></span>
+		<span id="time">0:00.00</span>
+		<span class="whole">{formatTime(song.seconds)}</span>
+	</div>
+	{/* For the keyboard and a screen reader. */}
+	<input
+		id="place"
+		type="range"
+		min="1"
+		max={countBars(song)}
+		step="1"
+		value="1"
+		autocomplete="off"
+		aria-label="Place in the song"
+		aria-valuetext={describeBar(song, 1)}
+	/>
+	<canvas id="strip" aria-hidden="true"></canvas>
+</div>
+
+<style>
+	.timeline {
+		position: relative;
+	}
+
+	.readout {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		max-width: 62rem;
+		height: var(--readout);
+		margin-inline: auto;
+		padding-inline: var(--edge);
+		color: var(--pz-text-muted);
+		font-size: 0.875rem;
+		white-space: nowrap;
+	}
+
+	.here {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	#bar {
+		color: var(--pz-text-bright);
+		font-weight: 600;
+	}
+
+	/* Right over the pointer, and on it. */
+	#time {
+		align-self: end;
+		margin-inline: 0.25rem;
+		padding: 0.125rem 0.5rem;
+		border-radius: 6px 6px 0 0;
+		background: var(--pz-text-bright);
+		color: var(--pz-background);
+		font-size: 1rem;
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.whole {
+		font-variant-numeric: tabular-nums;
+		text-align: end;
+	}
+
+	/* The sections' colours, as the app's default look has them (Phazite's resources/design/porcelain-dark.tokens.json). */
+	#strip {
+		--section-skyBlue: #57b2cf;
+		--section-orange: #d9963d;
+		--section-bluishGreen: #4aa88a;
+		--section-yellow: #d7c65c;
+		--section-blue: #4a74c9;
+		--section-vermilion: #cf5f45;
+		--section-reddishPurple: #b979a6;
+		--section-gray: #9da2a6;
+		width: calc(100% - 2 * var(--inset));
+		height: var(--wave);
+		margin-inline: var(--inset);
+		cursor: grab;
+	}
+
+	#strip:active {
+		cursor: grabbing;
+	}
+
+	/* Over the song, where a finger that has a screen reader say what it is on looks for it. */
+	#place {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	#place:focus-visible + #strip {
+		outline: 2px solid var(--pz-focus);
+		outline-offset: -2px;
+	}
+</style>

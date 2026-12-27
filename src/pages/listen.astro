@@ -9,13 +9,12 @@ import '../styles/theme.css';
 import '../listen/listen.css';
 import LucideIcon from '../components/LucideIcon.astro';
 import { withBase } from '../lib/site';
-import Bars from '../listen/Bars.astro';
 import file from '../listen/house-groove.json';
 import sound from '../listen/house-groove.mp3';
-import { countBars, describeBar, formatTime, getSectionAt, type Song } from '../listen/song';
+import type { Song } from '../listen/song';
+import Timeline from '../listen/Timeline.astro';
 
 const song = file as Song;
-const { waveform, ...facts } = song;
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(song.version.date));
 ---
 
@@ -52,21 +51,6 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 			<h1>{song.title}</h1>
 			<p class="version">{song.version.name} · {date}</p>
 
-			<div class="song">
-				<Bars song={song} />
-				{/* What the keyboard and a screen reader move through the song with; the rows are for the eye and the hand. */}
-				<input
-					id="place"
-					type="range"
-					min="1"
-					max={countBars(song)}
-					step="1"
-					value="1"
-					aria-label="Bar"
-					aria-valuetext={describeBar(song, 1)}
-				/>
-			</div>
-
 			<p id="discarded" class="offer" hidden><span></span> <button type="button" class="link">Undo</button></p>
 
 			<form id="writing" class="writing" hidden>
@@ -94,7 +78,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 				</div>
 				<label class="field">
 					Note
-					<textarea id="note-text" rows="3" maxlength="2000" required></textarea>
+					<textarea id="note-text" rows="2" maxlength="2000" required></textarea>
 				</label>
 				<label class="field">
 					Your name
@@ -114,7 +98,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 						<span>Copy notes</span>
 					</button>
 				</div>
-				<p id="hint" class="hint">Add a note while the song plays and it goes to the moment you hear.</p>
+				<p id="hint" class="hint">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
 				<ol id="notes"></ol>
 				<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Your notes as text" readonly hidden></textarea>
 			</section>
@@ -130,20 +114,15 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 			<p id="trouble" class="trouble" role="alert" hidden>
 				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
 			</p>
+			<Timeline song={song} />
 			<div class="transport">
+				<canvas id="map" aria-hidden="true"></canvas>
 				<button type="button" id="play" class="play" aria-label="Play">
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<path class="icon-play" d="M8 5.2v13.6L19 12z"></path>
 						<path class="icon-pause" d="M7.5 5.5v13M16.5 5.5v13"></path>
 					</svg>
 				</button>
-				<div class="readout">
-					<strong id="bar">Bar 1</strong>
-					<span id="section">{getSectionAt(song, 1)?.name}</span>
-					<span class="dot">·</span>
-					<span id="time">0:00</span>
-					<span class="whole">/ {formatTime(song.seconds)}</span>
-				</div>
 				<button type="button" id="add" class="pz-button">
 					<LucideIcon name="message-square" />
 					Add note
@@ -173,7 +152,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UT
 			<li class="offer">Note deleted. <button type="button" class="link">Undo</button></li>
 		</template>
 
-		<script is:inline type="application/json" id="song" set:html={JSON.stringify(facts).replaceAll('<', '\\u003c')} />
+		<script is:inline type="application/json" id="song" set:html={JSON.stringify(song).replaceAll('<', '\\u003c')} />
 		<script>
 			import '../listen/listen';
 		</script>

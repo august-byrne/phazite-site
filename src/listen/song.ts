@@ -48,16 +48,15 @@ export function clampTime(song: Pick<Song, 'seconds'>, seconds: number) {
 /** The bar a moment is in, from 1. What rings on after the last bar is still in it. */
 export function getBarAt(song: Pick<Song, 'bars'>, seconds: number) {
 	// By hundredths, so that a bar's start is in it as it is written too.
-	const next = song.bars.findIndex((start) => toHundredths(start) > toHundredths(seconds));
-	return next === -1 ? countBars(song) : Math.min(Math.max(next, 1), countBars(song));
-}
-
-/** How far into its bar a moment is, from 0 to 1. */
-export function getPartAt(song: Pick<Song, 'bars'>, seconds: number) {
-	const bar = getBarAt(song, seconds);
-	const start = song.bars[bar - 1] ?? 0;
-	const end = song.bars[bar] ?? start;
-	return Math.min(Math.max((seconds - start) / (end - start), 0), 1);
+	const at = toHundredths(seconds);
+	let bar = 1;
+	// By halves: the map asks for a bar every few pixels, and a song may have a thousand.
+	for (let end = countBars(song) + 1; end - bar > 1; ) {
+		const middle = Math.floor((bar + end) / 2);
+		if (toHundredths(song.bars[middle - 1] ?? 0) <= at) bar = middle;
+		else end = middle;
+	}
+	return bar;
 }
 
 export function getSectionAt(song: Pick<Song, 'sections'>, bar: number) {

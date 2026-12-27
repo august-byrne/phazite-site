@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The listening page's player: plays the song, shows where it is, over the rows of bars and beside the play button, and
-// goes to the bar that is tapped or that the arrow keys pick, or to a note's moment.
+// The listening page's player: plays the song, goes to a moment of it, and holds it at one while a hand moves it. What
+// shows where the song is (timeline.ts) follows it.
 
-import { clampTime, describeBar, formatTime, getBarAt, getPartAt, getSectionAt, type Song } from './song';
+import { clampTime, type Song } from './song';
 
 /** An element the page has. */
 export function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = document) {
@@ -14,23 +14,22 @@ export function find<T extends Element = HTMLElement>(selector: string, within: 
 const sound = find<HTMLAudioElement>('#sound');
 const source = sound.src;
 const button = find<HTMLButtonElement>('#play');
-const slider = find<HTMLInputElement>('#place');
-const playhead = find('#playhead');
 const trouble = find('#trouble');
 
 export class Player {
-	/** The bar that plays, or would, from 1. */
-	bar = 0;
 	/** Called when the song may be elsewhere: with each frame while it plays. */
 	onMove = () => {};
 	/** Called when the song starts, with a press here or, say, on a headset. */
 	onPlay = () => {};
 
-	private readonly bars = [...document.querySelectorAll<HTMLElement>('.bar')];
+	/** Where a hand holds the song, in seconds: holdAt(). */
+	private held: number | undefined;
 	/** Where to go, in seconds, once the browser can. */
 	private next: number | undefined;
 	/** Where the song started, was sent or ran out of sound, until it plays on from there. */
 	private from: number | undefined;
+	/** Since when it has stood still there with its sound at hand: freeStuck(). */
+	private waitsSince = 0;
 	private frame = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** Whether the whole file is on its way, and whether it is what plays: takeWhole(). */
@@ -41,13 +40,8 @@ export class Player {
 	/** Whether the song plays once it is where it should go in that file. */
 	private goesOn = false;
 
-	constructor(private readonly song: Omit<Song, 'waveform'>) {
+	constructor(private readonly song: Song) {
 		button.addEventListener('click', () => this.press());
-		slider.addEventListener('input', () => this.goToBar(Number(slider.value)));
-		find('.bars').addEventListener('click', (event) => {
-			const bar = (event.target as Element).closest<HTMLElement>('.bar');
-			if (bar) this.goToBar(Number(bar.dataset.bar));
-		});
 		// Space plays and stops, but where it already presses or types something.
 		document.addEventListener('keydown', (event) => {
 			const isTaken = (event.target as Element).closest?.('button, a, textarea, input:not(#place)');
@@ -56,8 +50,7 @@ export class Player {
 			if (!event.repeat) this.press();
 		});
 
-		for (const event of ['play', 'seeking', 'waiting'] as const)
-			sound.addEventListener(event, () => (this.from = this.seconds));
+		for (const event of ['play', 'seeking', 'waiting'] as const) sound.addEventListener(event, () => this.wait());
 		for (const event of ['play', 'pause', 'timeupdate', 'seeking'] as const)
 			sound.addEventListener(event, () => this.show());
 		sound.addEventListener('play', () => {
@@ -86,14 +79,25 @@ export class Player {
 		return !sound.paused || this.goesOn;
 	}
 
+	get isHeld() {
+		return this.held !== undefined;
+	}
+
+	/** How many seconds of the song go by in one: 1 while it plays, but 0 while it waits for its sound. */
+	get speed() {
+		return sound.paused || this.isHeld || this.next !== undefined || this.from !== undefined ? 0 : sound.playbackRate;
+	}
+
 	/** Where the song is, in seconds: right where it was sent, though a browser may go to a frame of the MP3 (26 ms) before. */
 	get seconds() {
+		if (this.held !== undefined) return this.held;
 		if (this.next !== undefined) return this.next;
 		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) < 0.03) return this.from;
 		return sound.currentTime;
 	}
 
 	play() {
+		this.letGo();
 		this.onPlay();
 		// After trouble, from the start: its file again.
 		if (!trouble.hidden) {
@@ -113,25 +117,37 @@ export class Player {
 
 	pause() {
 		this.goesOn = false;
+		this.letGo();
 		sound.pause();
 		this.show();
 	}
 
+	/** Holds the song at a moment, silent, as a hand on it does. It goes on, if it played, once that lets go. */
+	holdAt(seconds: number) {
+		if (!sound.paused) {
+			this.goesOn = true;
+			sound.pause();
+		}
+		this.held = clampTime(this.song, seconds);
+		this.show();
+	}
+
+	letGo() {
+		if (this.held !== undefined) this.goTo(this.held);
+	}
+
 	/** Goes to a moment, in seconds, and plays on from there if the song plays. */
 	goTo(seconds: number) {
+		this.held = undefined;
 		this.next = clampTime(this.song, seconds);
 		this.arrive();
 		this.show();
 	}
 
-	private goToBar(bar: number) {
-		this.goTo(this.song.bars[bar - 1] ?? 0);
-	}
-
 	/** Goes where the song should, once the browser can, and on from there. */
 	private arrive(triesLeft = 100) {
 		clearTimeout(this.timer);
-		if (this.next === undefined || this.isTaking || sound.readyState === 0 || !trouble.hidden) return;
+		if (this.next === undefined || this.isHeld || this.isTaking || sound.readyState === 0 || !trouble.hidden) return;
 		// WebKitGTK may not know yet how long the song is, and tells no one once it does. Sent past the end it knows, the
 		// song would be over.
 		const isKnown = sound.duration >= this.next;
@@ -143,7 +159,7 @@ export class Player {
 			else this.fail();
 			return;
 		}
-		this.from = this.next;
+		this.wait();
 		this.next = undefined;
 		if (this.goesOn) this.start();
 		this.goesOn = false;
@@ -151,12 +167,35 @@ export class Player {
 
 	/** Lets the sound play. A browser that refuses leaves the button at Play; what goes wrong, its error event tells. */
 	private start() {
+		this.wait();
 		sound.play().catch(() => this.show());
 	}
 
-	/** Whether the song waits for the whole file, or in it for the place where it should go. */
+	private wait() {
+		this.from = this.seconds;
+		this.waitsSince = performance.now();
+	}
+
+	/**
+	 * Stops and starts a song that has stood still for a second though it says that it plays and has its sound: WebKitGTK
+	 * may leave it so after a jump.
+	 */
+	private freeStuck() {
+		const { from, song } = this;
+		if (from === undefined || sound.paused) return;
+		// On a slow connection Chromium waits until it has some four seconds.
+		const enough = Math.min(from + 5, song.seconds - 0.5);
+		const { buffered } = sound;
+		const parts = Array.from({ length: buffered.length }, (_, i) => [buffered.start(i), buffered.end(i)] as const);
+		if (!parts.some(([start, end]) => start <= from && end >= enough)) this.waitsSince = performance.now();
+		if (performance.now() - this.waitsSince < 1000) return;
+		sound.pause();
+		this.start();
+	}
+
+	/** Whether the song waits: for a hand to let go, for the whole file, or in it for the place where it should go. */
 	private get isOnHold() {
-		return this.isTaking || (this.isWhole && this.next !== undefined);
+		return this.isHeld || this.isTaking || (this.isWhole && this.next !== undefined);
 	}
 
 	private press() {
@@ -167,37 +206,16 @@ export class Player {
 	/** Shows where the song is: once, and with each frame while it plays. */
 	private show() {
 		cancelAnimationFrame(this.frame);
-		if (this.isPlaying) this.frame = requestAnimationFrame(() => this.show());
+		if (this.isPlaying && !this.isHeld) this.frame = requestAnimationFrame(() => this.show());
 
 		button.classList.toggle('playing', this.isPlaying);
 		// By its time: after a jump WebKit doesn't say that it plays on.
 		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > 0.05) this.from = undefined;
-		const isWaiting = this.next !== undefined || this.from !== undefined;
-		button.classList.toggle('waiting', this.isPlaying && isWaiting);
+		this.freeStuck();
+		button.classList.toggle('waiting', this.isPlaying && !this.isHeld && this.speed === 0);
 		setLabel(button, this.isPlaying ? 'Pause' : 'Play');
 
-		const { seconds } = this;
-		const bar = getBarAt(this.song, seconds);
-		if (bar !== this.bar) this.showBar(bar);
-		playhead.style.setProperty('--part', getPartAt(this.song, seconds).toFixed(4));
-		setText(find('#time'), formatTime(seconds));
 		this.onMove();
-	}
-
-	private showBar(bar: number) {
-		this.bar = bar;
-		this.bars.forEach((element, index) => element.classList.toggle('played', index + 1 < bar));
-
-		const element = this.bars[bar - 1];
-		if (element) {
-			find('path', playhead).setAttribute('d', find('path', element).getAttribute('d') ?? '');
-			element.append(playhead);
-		}
-
-		setText(find('#bar'), `Bar ${bar}`);
-		setText(find('#section'), getSectionAt(this.song, bar)?.name ?? '');
-		slider.value = String(bar);
-		slider.setAttribute('aria-valuetext', describeBar(this.song, bar));
 	}
 
 	/** Tries again, with the whole file, if the sound failed: twice, as WebKitGTK may refuse that file at first. */
@@ -233,10 +251,6 @@ export class Player {
 		}
 		this.isTaking = false;
 	}
-}
-
-function setText(element: Element, text: string) {
-	if (element.textContent !== text) element.textContent = text;
 }
 
 function setLabel(element: Element, label: string) {
