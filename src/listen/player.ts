@@ -15,6 +15,8 @@ export class Player {
 	onMove = () => {};
 	/** Called when the song starts, with a press here or, say, on a headset. */
 	onPlay = () => {};
+	/** Called with each stretch of the song that has played, up to where it is now, in seconds: not with one it was sent past. */
+	onPlayed = (_from: number, _to: number) => {};
 
 	/** Where a hand holds the song, in seconds: holdAt(). */
 	private held: number | undefined;
@@ -24,6 +26,8 @@ export class Player {
 	private from: number | undefined;
 	/** Since when it has stood still there with its sound at hand: freeStuck(). */
 	private waitsSince = 0;
+	/** How far it has played on from where it was last sent, in seconds: tellPlayed(). */
+	private playedTo = 0;
 	private frame = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** Whether the whole file is on its way, and whether it is what plays: takeWhole(). */
@@ -45,6 +49,8 @@ export class Player {
 		});
 
 		for (const event of ['play', 'seeking', 'waiting'] as const) sound.addEventListener(event, () => this.wait());
+		// The browser's own controls may send it elsewhere, too.
+		sound.addEventListener('seeking', () => (this.playedTo = this.seconds));
 		for (const event of ['play', 'pause', 'timeupdate', 'seeking'] as const)
 			sound.addEventListener(event, () => this.show());
 		sound.addEventListener('play', () => {
@@ -123,6 +129,7 @@ export class Player {
 			sound.pause();
 		}
 		this.held = clampTime(this.song, seconds);
+		this.playedTo = this.held;
 		this.show();
 	}
 
@@ -134,6 +141,7 @@ export class Player {
 	goTo(seconds: number) {
 		this.held = undefined;
 		this.next = clampTime(this.song, seconds);
+		this.playedTo = this.next;
 		this.arrive();
 		this.show();
 	}
@@ -205,6 +213,7 @@ export class Player {
 		button.classList.toggle('playing', this.isPlaying);
 		// By its time: after a jump WebKit doesn't say that it plays on.
 		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > 0.05) this.from = undefined;
+		this.tellPlayed();
 		this.freeStuck();
 		button.classList.toggle('waiting', this.isPlaying && !this.isHeld && this.speed === 0);
 		setAttribute(button, 'aria-label', this.isPlaying ? 'Pause' : 'Play');
@@ -212,9 +221,19 @@ export class Player {
 		this.onMove();
 	}
 
+	private tellPlayed() {
+		const { from, playedTo, seconds } = this;
+		// It is where the browser's own controls sent it before their event says so.
+		if (from !== undefined || sound.seeking || seconds <= playedTo) return;
+		this.playedTo = seconds;
+		this.onPlayed(playedTo, seconds);
+	}
+
 	/** Tries again, with the whole file, if the sound failed: twice, as WebKitGTK may refuse that file at first. */
 	private recover() {
 		if (!sound.error) return;
+		// Chromium has stopped a song that played by now.
+		this.goesOn ||= button.classList.contains('playing');
 		if (this.takesLeft > 0) this.takeWhole();
 		else this.fail();
 	}

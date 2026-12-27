@@ -96,7 +96,7 @@ footer {
 /* The switch between the two views stays at hand. */
 header {
 	position: sticky;
-	z-index: 1;
+	z-index: 2;
 	top: 0;
 	display: flex;
 	align-items: center;
@@ -265,14 +265,31 @@ footer a {
 
 /* What is over the pointer: a note, or the form for one. The rest makes room, but for the word that notes won't be kept. */
 .place {
+	position: relative;
 	margin-top: auto;
 	padding-block: 1rem 0.75rem;
 }
 
-.place:not(:has(> :not([hidden]))),
-[data-view='song'] body:has(.bubble:not([hidden])) :is(footer, .hint:not(.warning)),
+.place:not(:has(> .bubble:not([hidden]))) {
+	padding: 0;
+}
+
+[data-view='song'] body:has(.place > .bubble:not([hidden])) :is(footer, .hint:not(.warning)),
 [data-view='song'] body:has(#writing:not([hidden])) .hint {
 	display: none;
+}
+
+/* For the notes that the song plays past it does so all the time it plays, not with each that comes and goes. */
+footer,
+.hint {
+	transition:
+		opacity 0.2s,
+		visibility 0.2s;
+}
+
+[data-view='song'] body:is(:has(#count:not(:empty)):has(#play.playing), :has(.passing)) :is(footer, .hint:not(.warning)) {
+	visibility: hidden;
+	opacity: 0;
 }
 
 .bubble {
@@ -302,6 +319,84 @@ footer a {
 	border-width: 0 1px 1px 0;
 	background: inherit;
 	transform: translate(-50%, -50%) rotate(45deg);
+}
+
+/* The notes the song has just played past: right over the dock, wherever the page is scrolled to. The last is the lowest,
+   and over it are those before it. Any without room as a whole are in a column beside, out of view. */
+#passing {
+	/* How far up they go, and where they end in the window (passing.ts). */
+	--top: var(--header);
+	--foot: 0rem;
+	position: fixed;
+	z-index: 1;
+	inset: auto var(--edge) calc(var(--dock) + 0.75rem);
+	display: flex;
+	flex-flow: column-reverse wrap;
+	align-content: flex-start;
+	gap: 0.5rem;
+	max-width: 30rem;
+	height: max(100svh - var(--dock) - var(--header) - 6.5rem, 7rem);
+	margin-inline: auto;
+	overflow-x: clip;
+	pointer-events: none;
+}
+
+/* A column has one at least, room or not: this. */
+#passing::before {
+	content: '';
+	width: 100%;
+	margin-bottom: -0.5rem;
+}
+
+/* Over the one that is open, if any. */
+.place:has(> .bubble:not([hidden])) #passing {
+	position: absolute;
+	inset: auto 0 calc(100% - 0.5rem);
+	width: auto;
+	height: min(var(--foot) - var(--top) - 0.25rem, 7rem);
+	margin-inline: auto;
+}
+
+.passing {
+	width: 100%;
+	margin: 0;
+	padding-inline: 1rem;
+	color: var(--pz-text-bright);
+	text-align: start;
+	cursor: pointer;
+	pointer-events: auto;
+	animation: passing 0.2s ease-out;
+	transition: opacity 0.25s;
+}
+
+.passing:hover {
+	border-color: var(--pz-text-muted);
+}
+
+.passing.going {
+	opacity: 0;
+}
+
+@keyframes passing {
+	from {
+		opacity: 0;
+		transform: translateY(0.5rem);
+	}
+}
+
+.passing .name {
+	color: var(--pz-text-muted);
+	font-weight: 600;
+	unicode-bidi: isolate;
+}
+
+.passing .lines {
+	display: -webkit-box;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
 }
 
 .close {
@@ -856,14 +951,37 @@ canvas {
 
 	[data-view='song'] header {
 		position: static;
+		z-index: auto;
 	}
 
 	[data-view='song'] body:has(#writing:not([hidden])) .head {
 		display: none;
 	}
 
+	/* What the song plays past is over its title, and beside the switch. */
+	[data-view='song'] body:is(:has(#count:not(:empty)):has(#play.playing), :has(.passing)) .head > div {
+		visibility: hidden;
+	}
+
+	#passing {
+		--top: 0rem;
+		right: max(50% - 13rem, var(--edge) + 11rem);
+		left: auto;
+		width: min(26rem, 100% - 2 * var(--edge) - 11rem);
+		height: calc(100svh - var(--dock) - 0.75rem);
+		margin: 0;
+	}
+
 	.place {
 		padding-top: 0;
+	}
+}
+
+/* With room for one line of a note. */
+@media (17em <= height < 19.5em) and (aspect-ratio > 3/2) {
+	.passing .lines {
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
 	}
 }
 
@@ -934,6 +1052,13 @@ canvas {
 }
 
 @media (prefers-reduced-motion: reduce) {
+	footer,
+	.hint,
+	.passing {
+		animation: none;
+		transition: none;
+	}
+
 	.play.waiting svg {
 		animation: none;
 		opacity: 0.5;

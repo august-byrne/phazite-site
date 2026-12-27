@@ -3,7 +3,7 @@
 // whoever made the song to go through. A press on a note plays the song from there, as do the buttons for the next one and
 // the one before, and the list goes along with the song. What was deleted or cancelled is there too, to have back.
 
-import { sort, type Note } from './notes';
+import { describeWriter, sort, type Note } from './notes';
 import { clone, find, reducedMotion, setAttribute } from './page';
 import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, type Section, type Song } from './song';
 
@@ -35,7 +35,6 @@ export function makeNote(note: Note, song: Song, actions: NoteActions) {
 	const element = clone('#note');
 	const at = formatExactTime(note.at);
 	const bar = getBarAt(song, note.at);
-	const version = note.version === song.version.name ? '' : note.version;
 	const time = find('.time', element);
 	time.textContent = at;
 	time.ariaLabel = `Play from ${at}, ${describeBar(song, bar)}`;
@@ -44,7 +43,7 @@ export function makeNote(note: Note, song: Song, actions: NoteActions) {
 	time.addEventListener('mousedown', (event) => event.preventDefault());
 	find('.bar', element).textContent = `Bar ${bar}`;
 	find('.text', element).textContent = note.text;
-	find('.name', element).textContent = [note.name, version].filter(Boolean).join(' · ');
+	find('.name', element).textContent = describeWriter(note, song);
 	const edit = find('.edit', element);
 	edit.ariaLabel = `Edit the note at ${at}`;
 	edit.addEventListener('click', () => actions.edit(note));

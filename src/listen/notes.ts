@@ -97,6 +97,11 @@ export function writeNotes(song: Pick<Song, 'title' | 'version' | 'bars' | 'sect
 	return [`${song.title}, ${song.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
 }
 
+/** Who wrote a note, if they said, and what version it is about, if another. */
+export function describeWriter({ name, version }: Note, song: Pick<Song, 'version'>) {
+	return [name, version === song.version.name ? '' : version].filter(Boolean).join(' · ');
+}
+
 export function countNotes(count: number) {
 	return count === 1 ? '1 note' : `${count} notes`;
 }

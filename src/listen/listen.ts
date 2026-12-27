@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the listening page does (src/pages/listen.astro): the player (player.ts), and the listener's notes, each written
 // at a moment of the song and kept in their browser (notes.ts). It shows the song (timeline.ts), with a bubble over the
-// pointer for the note that is open or being written there, or else all the notes (list.ts).
+// pointer for the note that is open or being written there and for those it plays past (passing.ts), or else all the notes
+// (list.ts).
 
 import { barsLit, getRowID, makeNote, makeOffer, NoteList, type NoteActions, type Offer } from './list';
 import { countNotes, keep, Notes, readKept, writeNotes, type Note } from './notes';
 import { clone, find, keepFocus, setAttribute, setText } from './page';
+import { PassingNotes } from './passing';
 import { Player } from './player';
 import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, parseTime, type Song } from './song';
 import { Timeline } from './timeline';
@@ -20,6 +22,7 @@ const song = JSON.parse(find('#data').textContent ?? '') as Song;
 const player = new Player(song);
 const timeline = new Timeline(song, player);
 const notes = new Notes(song.id);
+const passing = new PassingNotes(song, notes, player);
 const keptName = 'phazite-listener';
 const keptDraft = `phazite-draft-${song.id}`;
 
@@ -163,14 +166,16 @@ function showCard() {
 	const hadFocus = card.contains(document.activeElement);
 	const isFree = view === 'song' && !writing;
 	const note = isFree ? notes.find(open) : undefined;
-	card.replaceChildren();
-	if (note) {
-		const close = clone('#close');
-		close.addEventListener('click', () => openNote(undefined));
-		card.append(makeNote(note, song, actions), close);
-	} else if (isFree && offered && offers.includes(offered)) card.append(makeOffer(offered, actions));
-	card.hidden = card.childElementCount === 0;
-	if (!card.hidden) card.scrollIntoView({ block: 'nearest' });
+	passing.slide(() => {
+		card.replaceChildren();
+		if (note) {
+			const close = clone('#close');
+			close.addEventListener('click', () => openNote(undefined));
+			card.append(makeNote(note, song, actions), close);
+		} else if (isFree && offered && offers.includes(offered)) card.append(makeOffer(offered, actions));
+		card.hidden = card.childElementCount === 0;
+		if (!card.hidden) card.scrollIntoView({ block: 'nearest' });
+	});
 	// Where the space bar goes on playing and stopping the song.
 	if (hadFocus && !card.contains(document.activeElement)) find('#play').focus({ preventScroll: true });
 }
@@ -208,9 +213,17 @@ function bringTo(note: Note, part?: string) {
 	(place && part ? find(part, place) : place)?.focus({ preventScroll: true });
 }
 
+/** Has no note show over the pointer. */
+function closeNotes() {
+	openNote(undefined);
+	passing.clear();
+}
+
 /** Has everything that shows a note go along with the song. */
 function followSong() {
 	list.follow(player.seconds);
+	if (view === 'notes' || writing) passing.clear();
+	else passing.follow();
 	// The card goes once the song has gone on for as long as a note stays lit, and then nothing takes its place.
 	if (view === 'song' && open && !isNear(openedAt)) {
 		offered = undefined;
@@ -289,7 +302,7 @@ function holdSong() {
 
 /** A hand moves the song. A note being written goes along with the strip, to its exact place, if the pointer was at it. */
 function takeSong(way: 'along' | 'away') {
-	openNote(undefined);
+	closeNotes();
 	// The song goes where the hand has it, not where the time was typed.
 	takeTime(placeNote);
 	isCarried = way === 'along' && writing !== undefined && isAtPointer(writing);
@@ -533,6 +546,11 @@ player.onMove = () => {
 	followSong();
 };
 player.onPlay = () => (goesOnAt = undefined);
+player.onPlayed = (from, to) => {
+	if (view === 'song' && !writing)
+		passing.add(notes.getAll().filter(({ id, at }) => at >= from && at < to && id !== open));
+};
+passing.onPick = (note) => bringTo(note);
 timeline.onTake = takeSong;
 timeline.onMapped = () => list.goToSong();
 timeline.onPick = (ids) => {
@@ -543,9 +561,9 @@ timeline.onPick = (ids) => {
 	player.goTo(note.at);
 	if (!writing) openNote(note.id);
 };
-// Escape closes a note, but not what can be had back.
+// Escape closes the notes, but not what can be had back.
 document.addEventListener('keydown', (event) => {
-	if (event.key === 'Escape' && view === 'song' && !form.contains(event.target as Node)) openNote(undefined);
+	if (event.key === 'Escape' && view === 'song' && !form.contains(event.target as Node)) closeNotes();
 });
 list.onFilter = () => {
 	showPlaces();
