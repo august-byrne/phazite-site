@@ -3,7 +3,7 @@
 // at a moment of the song and kept in their browser (notes.ts). It shows the song (timeline.ts), with a bubble over the
 // pointer for the note that is open or being written there, or else all the notes (list.ts).
 
-import { barsLit, makeNote, makeOffer, NoteList, type NoteActions, type Offer } from './list';
+import { barsLit, getRowID, makeNote, makeOffer, NoteList, type NoteActions, type Offer } from './list';
 import { countNotes, keep, Notes, readKept, writeNotes, type Note } from './notes';
 import { clone, find, keepFocus, setAttribute, setText } from './page';
 import { Player } from './player';
@@ -13,8 +13,8 @@ import { Timeline } from './timeline';
 /** What the page shows: the song, where notes are written, or all of them. */
 type View = 'song' | 'notes';
 
-/** A note being written: the one with this ID again, or a new one. */
-type Draft = Pick<Note, 'at' | 'text' | 'name'> & { id?: string };
+/** A note being written: a new one, or one there is, again. */
+type Draft = Pick<Note, 'id' | 'at' | 'text' | 'name'>;
 
 const song = JSON.parse(find('#data').textContent ?? '') as Song;
 const player = new Player(song);
@@ -37,7 +37,7 @@ let view: View = 'song';
 let open: string | undefined; // the note that is open, by its ID: the one pressed last
 let openedAt = 0; // where the song was then, in seconds
 let writing: Draft | undefined;
-const offers = new Map<Offer['kind'], Offer>(); // what can be had back, each until the next of its kind
+let offers: readonly Offer[] = []; // what can be had back, the last one last
 let offered: Offer | undefined; // the one the card shows where no note is open
 let goesBackTo: number | undefined; // how far all the notes were scrolled, if the listener came from there to change one
 let goesOnAt: number | undefined; // where the song goes on, if it played when the listener began to write
@@ -53,13 +53,13 @@ function showView(next: View) {
 	for (const link of document.querySelectorAll<HTMLAnchorElement>('.views a'))
 		link.setAttribute('aria-current', String(link.hash === `#${view}`));
 	find('#text-to-copy').hidden = true;
+	find('#first').hidden = true;
 	// All the notes have it in its place.
 	offered = undefined;
 	showPlaces();
 	if (view === 'notes') {
 		showCard();
-		if (goesBackTo === undefined) list.start();
-		else scrollTo(0, goesBackTo);
+		list.start(goesBackTo);
 		goesBackTo = undefined;
 	} else {
 		scrollTo(0, 0);
@@ -102,11 +102,11 @@ const actions: NoteActions = {
 		else openNote(note.id);
 		player.play();
 	},
-	edit(note) {
-		openForm({ id: note.id, at: note.at, text: note.text, name: note.name });
+	edit({ id, at, text, name }) {
+		openForm({ id, at, text, name });
 	},
 	remove(note) {
-		const { at, made, name } = note;
+		const { id, at, made, name } = note;
 		const draft = writing?.id === note.id ? writing : undefined;
 		const isLost = draft && isWritten();
 		notes.remove(note.id);
@@ -117,12 +117,12 @@ const actions: NoteActions = {
 			keepDraft();
 		}
 		if (isLost) offerDraft(draft);
-		offer({ kind: 'removed', at, made, name, text: 'Note deleted.', haveBack: () => putBack(note) });
+		offer({ kind: 'removed', id, at, made, name, text: 'Note deleted.', haveBack: () => putBack(note) });
 		showNotes();
-		bringToOffer('removed');
+		bringToOffer();
 	},
-	putAway({ kind }) {
-		withdraw(kind);
+	putAway(it) {
+		withdraw(it);
 		showNotes();
 		find('#play').focus();
 	},
@@ -131,7 +131,9 @@ const list = new NoteList(song, actions);
 
 function showNotes() {
 	const all = notes.getAll();
-	list.show(all, [...offers.values()]);
+	// What was deleted may be there again: with other words, say, or from another tab.
+	offers = offers.filter(({ kind, id }) => kind !== 'removed' || !notes.find(id));
+	list.show(all, offers);
 	form.hidden = !writing;
 	showCard();
 	showPlaces();
@@ -139,7 +141,6 @@ function showNotes() {
 	find('#count').textContent = all.length > 0 ? String(all.length) : '';
 	find('#copy').hidden = all.length === 0;
 	find('#text-to-copy').hidden = true;
-	find('#first').hidden = true;
 	find('#how').hidden = all.length > 0;
 	const kept = find('#kept');
 	kept.hidden = all.length === 0;
@@ -167,7 +168,7 @@ function showCard() {
 		const close = clone('#close');
 		close.addEventListener('click', () => openNote(undefined));
 		card.append(makeNote(note, song, actions), close);
-	} else if (isFree && offered) card.append(makeOffer(offered, actions));
+	} else if (isFree && offered && offers.includes(offered)) card.append(makeOffer(offered, actions));
 	card.hidden = card.childElementCount === 0;
 	if (!card.hidden) card.scrollIntoView({ block: 'nearest' });
 	// Where the space bar goes on playing and stopping the song.
@@ -176,19 +177,18 @@ function showCard() {
 
 /** Offers something to have back: among the notes, and on the card, until something else is there. */
 function offer(it: Offer) {
-	offers.set(it.kind, it);
+	offers = [...offers.filter((other) => getRowID(other) !== getRowID(it)), it];
 	offered = it;
 	open = undefined;
 }
 
-function withdraw(kind: Offer['kind']) {
-	if (offered === offers.get(kind)) offered = undefined;
-	offers.delete(kind);
+function withdraw(it: Offer) {
+	offers = offers.filter((other) => other !== it);
 }
 
-/** Has the keyboard at what brings something back. */
-function bringToOffer(kind: Offer['kind']) {
-	const it = offers.get(kind);
+/** Has the keyboard at what brings back what was offered last. */
+function bringToOffer() {
+	const it = offers.at(-1);
 	const place = it && (view === 'song' ? card : list.reveal(it));
 	if (!place) return;
 	find('.link', place).focus({ preventScroll: true });
@@ -196,7 +196,6 @@ function bringToOffer(kind: Offer['kind']) {
 }
 
 function putBack(note: Note) {
-	withdraw('removed');
 	notes.put(note);
 	showNotes();
 	bringTo(note);
@@ -258,7 +257,7 @@ function describe(at: number) {
 function openForm(draft: Draft) {
 	goToSong();
 	if (!isWritten()) return write(draft);
-	if (!draft.id || draft.id !== writing?.id) {
+	if (draft.id !== writing?.id) {
 		const first = find('#first');
 		first.hidden = false;
 		say(first.textContent ?? '');
@@ -314,7 +313,9 @@ function keepDraft() {
 		writing.text = textField.value;
 		writing.name = nameField.value;
 	}
-	keep(keptDraft, isWritten() ? writing : undefined);
+	const isKept = isWritten();
+	keep(keptDraft, isKept ? writing : undefined);
+	if (!isKept) find('#first').hidden = true;
 }
 
 /** Moves the note to a moment, and the song with it, to hear the place. */
@@ -364,10 +365,11 @@ function offerDraft(draft: Draft) {
 	const { at, name } = note ?? draft;
 	const text = `${note ? 'Change to the note' : 'Note'} at ${formatExactTime(at)} not saved.`;
 	const haveBack = () => {
-		if (!isWritten()) withdraw('unsaved');
+		if (!isWritten()) withdraw(it);
 		openForm(draft);
 	};
-	offer({ kind: 'unsaved', id: draft.id, at, made: note?.made ?? Infinity, name, text, haveBack });
+	const it: Offer = { kind: 'unsaved', id: draft.id, at, made: note?.made ?? Infinity, name, text, haveBack };
+	offer(it);
 }
 
 function save() {
@@ -379,7 +381,7 @@ function save() {
 	}
 	const before = notes.find(writing.id);
 	const note: Note = {
-		id: writing.id ?? makeID(),
+		id: writing.id,
 		at: writing.at,
 		text,
 		name: nameField.value.trim(),
@@ -388,8 +390,8 @@ function save() {
 	};
 	notes.put(note);
 	keep(keptName, note.name);
-	// A change to it that was cancelled before is of no use now.
-	if (offers.get('unsaved')?.id === note.id) withdraw('unsaved');
+	// What was cancelled of it before is of no use now.
+	offers = offers.filter(({ id }) => id !== note.id);
 	offered = undefined;
 	stopWriting();
 	bringTo(note);
@@ -402,7 +404,7 @@ function cancel() {
 	const isLost = isWritten();
 	if (writing && isLost) offerDraft(writing);
 	stopWriting();
-	if (isLost) bringToOffer('unsaved');
+	if (isLost) bringToOffer();
 	else if (note) bringTo(note, '.edit');
 	else add.focus();
 }
@@ -423,7 +425,7 @@ add.addEventListener('click', () => {
 	// First, so that the note is right where the song waits.
 	holdSong();
 	if (writing) moveNote(clampTime(song, player.seconds));
-	else write({ at: player.seconds, text: '', name: readKept<string>(keptName) ?? '' });
+	else write({ id: makeID(), at: player.seconds, text: '', name: readKept<string>(keptName) ?? '' });
 });
 form.addEventListener('submit', (event) => {
 	event.preventDefault();
@@ -460,24 +462,31 @@ find('#cancel').addEventListener('click', cancel);
 // Sending them.
 
 find('#copy').addEventListener('click', async () => {
-	const shown = view === 'notes' ? list.shown : notes.getAll();
-	const text = writeNotes(song, shown);
+	const shown = getShown();
 	try {
-		await navigator.clipboard.writeText(text);
+		await navigator.clipboard.writeText(writeNotes(song, shown));
 		const label = find('#copy span:last-child');
 		label.textContent = 'Copied';
 		setTimeout(() => (label.textContent = 'Copy notes'), 2000);
 		say(`${countNotes(shown.length)} copied.`);
 	} catch {
-		// The browser wouldn't: the listener can, from here.
-		const field = find<HTMLTextAreaElement>('#text-to-copy');
-		field.value = text;
-		field.hidden = false;
-		field.focus();
-		field.select();
-		field.scrollIntoView({ block: 'nearest' });
+		showText();
 	}
 });
+
+function getShown() {
+	return view === 'notes' ? list.shown : notes.getAll();
+}
+
+/** Shows the notes as text, for the listener to copy where the browser wouldn't. */
+function showText() {
+	const field = find<HTMLTextAreaElement>('#text-to-copy');
+	field.value = writeNotes(song, getShown());
+	field.hidden = false;
+	field.focus();
+	field.select();
+	field.scrollIntoView({ block: 'nearest' });
+}
 
 //==============================================================================
 
@@ -525,6 +534,7 @@ player.onMove = () => {
 };
 player.onPlay = () => (goesOnAt = undefined);
 timeline.onTake = takeSong;
+timeline.onMapped = () => list.goToSong();
 timeline.onPick = (ids) => {
 	// Where one is open already, the press is for the next there.
 	const note = notes.find(ids[(ids.indexOf(open ?? '') + 1) % ids.length]);
@@ -550,14 +560,17 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('storage', (event) => {
 	if (event.key !== notes.keptAs) return;
 	notes.read();
+	const isCopied = document.activeElement?.matches('#text-to-copy');
 	keepFocus(showNotes);
+	if (isCopied) showText();
 });
 // Say, for the keyboard on the screen.
 window.addEventListener('resize', () => {
 	if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });
 });
 
-const kept = readKept<Draft>(keptDraft);
-if (typeof kept?.text === 'string' && typeof kept.name === 'string' && Number.isFinite(kept.at)) write(kept);
+const kept = readKept<Omit<Draft, 'id'> & { id?: string }>(keptDraft);
+if (typeof kept?.text === 'string' && typeof kept.name === 'string' && Number.isFinite(kept.at))
+	write({ id: makeID(), ...kept });
 else showNotes();
 showView(readView());

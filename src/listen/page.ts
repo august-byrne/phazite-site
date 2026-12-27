@@ -45,43 +45,51 @@ export function keepFocus(change: () => void) {
 const doubleTime = 500;
 const doubleReach = 24;
 
-/** The last press: when and where it was, what it was on, or the first of several, and whether it is one of those. */
-const press = { time: -Infinity, x: 0, y: 0, on: null as Element | null, isAgain: false };
+/** The last press, or the first of several: when and where it was, and what it was on. And whether there is one more. */
+const press = { time: 0, x: 0, y: 0, on: null as Element | null, isAgain: false };
 
 /** Whether the press that is on is one with that before it. */
 export function isPressedAgain() {
 	return press.isAgain;
 }
 
+/** What a press is on: a control, or a picture that moves the song. */
 function getControl({ target }: Event) {
-	return (target as Element).closest?.('a, button, input, textarea') ?? null;
+	return (target as Element).closest?.('a, button, input, textarea, canvas') ?? null;
 }
 
 // The second press of a double click is for what the first was on, not for what that put there: Delete, where Save was.
+function holdBack(event: Event) {
+	if (getControl(event) === press.on) return;
+	event.preventDefault();
+	event.stopPropagation();
+	// And so is one right after it.
+	press.time = event.timeStamp;
+}
+
 document.addEventListener(
 	'pointerdown',
 	(event) => {
 		if (!event.isPrimary) return;
 		const { timeStamp: time, clientX: x, clientY: y } = event;
-		const isAgain = time - press.time < doubleTime && Math.hypot(x - press.x, y - press.y) < doubleReach;
-		Object.assign(press, { time, x, y, isAgain, on: (isAgain && press.on) || getControl(event) });
+		press.isAgain = !!press.on && time - press.time < doubleTime && Math.hypot(x - press.x, y - press.y) < doubleReach;
+		if (press.isAgain) holdBack(event);
+		else Object.assign(press, { time, x, y, on: getControl(event) });
 	},
 	{ capture: true }
 );
-// A finger that scrolled the page pressed nothing.
-document.addEventListener('pointercancel', () => (press.time = -Infinity), { capture: true });
 for (const type of ['mousedown', 'click'] as const)
 	document.addEventListener(
 		type,
 		(event) => {
 			// One with the keyboard, or held longer, is a press of its own.
-			if (!press.isAgain || event.detail === 0 || event.timeStamp - press.time > doubleTime) return;
-			if (getControl(event) === press.on) return;
-			event.preventDefault();
-			event.stopPropagation();
+			if (press.isAgain && event.detail > 0 && event.timeStamp - press.time < doubleTime) holdBack(event);
 		},
 		{ capture: true }
 	);
+// Once the page scrolls, by a finger or the wheel, the next press is for what is there now.
+for (const type of ['pointercancel', 'wheel'] as const)
+	document.addEventListener(type, () => Object.assign(press, { on: null, isAgain: false }), { capture: true, passive: true });
 
 // Nor does Enter, while it is held, press what comes up next.
 let enteredOn: EventTarget | null = null;

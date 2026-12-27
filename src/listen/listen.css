@@ -590,13 +590,16 @@ footer a {
 	border-radius: inherit;
 }
 
+/* Not in the way until the note is open, though the keyboard gets there. */
 .part .foot .link {
 	position: relative;
-	visibility: hidden;
+	opacity: 0;
+	pointer-events: none;
 }
 
 .part .note:is(.open, :focus-within) .link {
-	visibility: visible;
+	opacity: 1;
+	pointer-events: auto;
 }
 
 .part .note.open {
@@ -618,7 +621,8 @@ footer a {
 	}
 
 	.part .note:hover .link {
-		visibility: visible;
+		opacity: 1;
+		pointer-events: auto;
 	}
 }
 
