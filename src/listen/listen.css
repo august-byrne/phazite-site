@@ -528,12 +528,15 @@ footer a {
 	font-weight: 650;
 }
 
-/* As wide as the rows get longer (Bars.astro): a note on a line, and room for the song's length. */
+/* As wide as the rows get longer (Bars.astro): room for the song's length. */
 @media (width >= 45em) {
 	.readout {
 		grid-template-columns: fit-content(100%) auto auto 1fr;
 	}
+}
 
+/* Room for a note on a line, from someone with a long name too. */
+@media (width >= 60em) {
 	.note {
 		display: grid;
 		grid-template-columns: 17rem minmax(0, 1fr) auto;

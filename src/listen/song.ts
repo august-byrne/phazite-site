@@ -47,8 +47,8 @@ export function clampTime(song: Pick<Song, 'seconds'>, seconds: number) {
 
 /** The bar a moment is in, from 1. What rings on after the last bar is still in it. */
 export function getBarAt(song: Pick<Song, 'bars'>, seconds: number) {
-	// A bar's start is in it as it is written, to a hundredth of a second, too.
-	const next = song.bars.findIndex((start) => start > seconds + 0.03);
+	// By hundredths, so that a bar's start is in it as it is written too.
+	const next = song.bars.findIndex((start) => toHundredths(start) > toHundredths(seconds));
 	return next === -1 ? countBars(song) : Math.min(Math.max(next, 1), countBars(song));
 }
 
@@ -78,8 +78,12 @@ export function formatTime(seconds: number) {
 
 /** A time to a hundredth of a second, "1:02.34", rounded down as the shorter one is. */
 export function formatExactTime(seconds: number) {
-	const hundredths = Math.floor(seconds * 100 + 1e-6);
+	const hundredths = toHundredths(seconds);
 	return `${formatTime(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}`;
+}
+
+function toHundredths(seconds: number) {
+	return Math.floor(seconds * 100 + 1e-6);
 }
 
 /** Reads a time as someone may type it, as the app does: "83.5", "1:23.5", "1:02:03". Nothing for text that isn't one. */

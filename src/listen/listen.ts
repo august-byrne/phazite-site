@@ -39,6 +39,7 @@ let writing: Draft | undefined;
 let thrownAway: Draft | undefined; // the draft that was cancelled last, which can be had back
 let removed: Note | undefined; // the note that was deleted last, which can be had back until another is saved
 let goesOn = false; // whether the song played when the listener began to write
+let speaking: ReturnType<typeof setTimeout> | undefined;
 
 //==============================================================================
 // The notes.
@@ -193,7 +194,7 @@ function isWritten() {
 	const before = notes.find(writing.id);
 	if (!before) return text !== '';
 	// Times are alike if they are written alike: a tenth on and a tenth back may differ by a rounding error.
-	const isMoved = formatExactTime(writing.at) !== formatExactTime(before.at);
+	const isMoved = formatExactTime(writing.at) !== formatExactTime(clampTime(song, before.at));
 	return isMoved || text !== before.text || name !== before.name;
 }
 
@@ -211,6 +212,7 @@ function moveNote(at: number) {
 	if (!writing) return;
 	writing.at = clampTime(song, at);
 	timeField.value = formatExactTime(writing.at);
+	selectTime();
 	keepDraft();
 	showPlaces();
 	player.goTo(writing.at);
@@ -223,6 +225,11 @@ function takeTime() {
 	const typed = parseTime(timeField.value);
 	if (typed === undefined) timeField.value = formatExactTime(writing.at);
 	else moveNote(typed);
+}
+
+/** Selects the time, to type another over it, if the keyboard is there. */
+function selectTime() {
+	if (document.activeElement === timeField) timeField.select();
 }
 
 /** Moves the note this many seconds on. */
@@ -275,6 +282,7 @@ function save() {
 }
 
 function cancel() {
+	takeTime();
 	const { id } = writing ?? {};
 	const isLost = isWritten();
 	if (isLost) thrownAway = writing;
@@ -308,9 +316,11 @@ form.addEventListener('keydown', (event) => {
 	else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save();
 });
 form.addEventListener('input', keepDraft);
-// Selected, to type another over it: after the press that comes to it, which in WebKit puts the caret there last.
-timeField.addEventListener('focus', () => setTimeout(() => timeField.select()));
+// After the press that comes to it, which in WebKit puts the caret there last.
+timeField.addEventListener('focus', () => setTimeout(selectTime));
 timeField.addEventListener('change', takeTime);
+// One still being typed when the page goes is kept with the rest.
+document.addEventListener('visibilitychange', takeTime);
 timeField.addEventListener('keydown', (event) => {
 	if (event.key === 'ArrowUp') step(0.1);
 	else if (event.key === 'ArrowDown') step(-0.1);
@@ -372,20 +382,26 @@ function whileHeld(button: HTMLElement, act: () => void) {
 		hasActed = true;
 		timer = setTimeout(again, 60);
 	};
+	const letGo = () => clearTimeout(timer);
 	button.addEventListener('pointerdown', (event) => {
+		// A second finger's press, say, takes over from the first's.
+		letGo();
 		hasActed = false;
 		if (event.button === 0) timer = setTimeout(again, 400);
 	});
-	for (const event of ['pointerup', 'pointerleave', 'pointercancel'] as const)
-		button.addEventListener(event, () => clearTimeout(timer));
+	button.addEventListener('pointerleave', letGo);
+	// Anywhere: the form may have moved from under the pointer, with another tab's note.
+	for (const event of ['pointerup', 'pointercancel'] as const) window.addEventListener(event, letGo);
 	button.addEventListener('click', (event) => {
 		// A hold ends with a click too, which does nothing more. One with the keyboard ends none.
 		if (!hasActed || event.detail === 0) act();
 	});
 }
 
+/** Has a screen reader say something, once nothing else is to be said right after it, as when a button is held. */
 function say(text: string) {
-	find('#message').textContent = text;
+	clearTimeout(speaking);
+	speaking = setTimeout(() => (find('#message').textContent = text), 200);
 }
 
 function clone(template: string) {
@@ -401,7 +417,10 @@ player.onPlay = () => (goesOn = false);
 window.addEventListener('storage', (event) => {
 	if (event.key !== notes.keptAs) return;
 	notes.read();
+	// The form moves with the note it changes, which takes the keyboard from it.
+	const focused = document.activeElement as HTMLElement | null;
 	showNotes();
+	if (form.contains(focused)) focused?.focus();
 });
 
 const kept = readKept<Draft>(keptDraft);

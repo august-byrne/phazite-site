@@ -137,7 +137,7 @@ export class Player {
 		const isKnown = sound.duration >= this.next;
 		if (isKnown) sound.currentTime = this.next;
 		// Another browser that can't go there stays where it is.
-		if (!isKnown || Math.abs(sound.currentTime - this.next) > 0.5) {
+		if (!isKnown || Math.abs(sound.currentTime - this.next) > 0.05) {
 			if (!this.isWhole) this.takeWhole();
 			else if (triesLeft > 0) this.timer = setTimeout(() => this.arrive(triesLeft - 1), 50);
 			else this.fail();
