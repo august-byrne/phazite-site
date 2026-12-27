@@ -60,24 +60,21 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 					<h1 id="song">{song.title}</h1>
 					<p class="version">{song.version.name} · {date}</p>
 				</div>
-				<button type="button" id="copy" class="pz-button in-notes" hidden>
+				<button type="button" id="copy" class="pz-button" hidden>
 					<LucideIcon name="copy" />
 					<span>Copy notes</span>
 				</button>
 			</div>
 			<p id="how" class="hint in-song">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
-			<p id="kept" class="hint" hidden>
-				<span></span>{' '}
-				<span class="in-song">Copy them from <a href="#notes">Notes</a> to send them.</span>
-				<span class="in-notes">Copy them to send them.</span>
-			</p>
-			<textarea id="text-to-copy" class="text-to-copy in-notes" rows="6" aria-label="Your notes as text" readonly hidden
+			<p id="kept" class="hint" hidden></p>
+			<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Your notes as text" readonly hidden
 			></textarea>
 
 			{/* Over the pointer: the note that is open or being written, or what was deleted or cancelled, to have back. */}
-			<div class="place">
+			<div class="place in-song">
 				<div id="card" class="bubble" role="group" aria-label="Note" tabindex="-1" hidden></div>
-				<form id="writing" class="bubble in-song" hidden>
+				<form id="writing" class="bubble" hidden>
+					<p id="first" class="first" hidden>Save or cancel this note first.</p>
 					<div class="when">
 						<button type="button" id="time-back" class="pz-button" aria-label="A tenth of a second back">−</button>
 						<input
@@ -109,7 +106,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 				</form>
 			</div>
 
-			<section class="notes in-notes" aria-label="Notes">
+			<section class="in-notes" aria-label="Notes">
 				<div id="people" class="people" role="group" aria-label="Whose notes" hidden></div>
 				<div id="list"></div>
 				<p id="none" class="hint" hidden>No notes yet. <a href="#song">Go to the song</a> to add one.</p>
@@ -169,7 +166,11 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 		</template>
 
 		<template id="offer">
-			<p class="offer"><span></span> <button type="button" class="link">Undo</button></p>
+			<p class="offer">
+				<span></span>
+				<button type="button" class="link">Undo</button>
+				<button type="button" class="close" aria-label="Close"><LucideIcon name="x" /></button>
+			</p>
 		</template>
 
 		<template id="part">

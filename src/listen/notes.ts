@@ -101,8 +101,8 @@ export function countNotes(count: number) {
 	return count === 1 ? '1 note' : `${count} notes`;
 }
 
-/** Puts notes in the song's order. */
-export function sort(notes: Note[]) {
+/** Puts notes, or what is where they were, in the song's order. */
+export function sort<T extends Pick<Note, 'at' | 'made'>>(notes: T[]) {
 	return notes.sort((a, b) => a.at - b.at || a.made - b.made);
 }
 

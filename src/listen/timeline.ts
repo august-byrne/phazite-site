@@ -4,7 +4,7 @@
 // or throws it to run on. The map, a small picture of the whole song, is for going far at once.
 
 import { followHand } from './hand';
-import { find, reducedMotion, setAttribute, setText } from './page';
+import { find, isPressedAgain, reducedMotion, setAttribute, setText } from './page';
 import { Picture } from './picture';
 import type { Player } from './player';
 import { countBars, describeBar, formatExactTime, getBarAt, getSectionAt, type Song } from './song';
@@ -27,14 +27,10 @@ export interface Mark {
 	at: number;
 }
 
-/** Where a tap goes: a moment, and, if a note is there, which. */
-interface Place {
+/** Something on the strip that a tap goes to: a moment, and, if a note is there, which, and where it is drawn. */
+interface Target {
 	at: number;
 	id?: string;
-}
-
-/** Something on the strip that a tap goes to, and where it is drawn. */
-interface Target extends Place {
 	left: number;
 	right: number;
 	top: number;
@@ -42,10 +38,10 @@ interface Target extends Place {
 }
 
 export class Timeline {
-	/** Called before a hand or a key moves the song: along the strip, or away, on the map or to a note. */
+	/** Called before a hand or a key moves the song: along the strip, or away, on the map. */
 	onTake = (_way: 'along' | 'away') => {};
-	/** Called when a note's mark is tapped. */
-	onPick = (_id: string) => {};
+	/** Called when a note's mark is tapped, with the note's ID, and those of others right there, in turn. */
+	onPick = (_ids: string[]) => {};
 
 	private readonly strip = new Picture(find('#strip'), () => this.drawAnew());
 	private readonly map = new Picture(find('#map'), () => this.drawAnew());
@@ -132,17 +128,22 @@ export class Timeline {
 	private listenToStrip() {
 		const { player, slider } = this;
 		const { canvas } = this.strip;
-		/** What the finger that is down came down on, which slides on while the song plays, and when. */
-		let pressed: Place = { at: 0 };
+		/** What the finger that is down came down on, which slides on while the song plays: something, or just a moment. */
+		let targets: Target[] = [];
+		let at = 0;
 		let pressedAt = 0;
-		/** Whether it stopped a strip that ran. */
+		/** Whether it stopped a strip that ran, or came right after a tap on something that has slid from under it since. */
 		let isCaught = false;
+		let isAgain = false;
 		followHand(canvas, {
 			press: (event) => {
 				this.stopRunning();
 				isCaught = player.isHeld;
-				pressed = this.findPlace(event);
 				pressedAt = event.timeStamp;
+				isAgain = isPressedAgain() && targets.length > 0;
+				if (isAgain) return;
+				targets = this.findTargets(event);
+				at = targets[0]?.at ?? this.findMoment(event);
 			},
 			take: () => {
 				this.onTake('along');
@@ -158,11 +159,11 @@ export class Timeline {
 			},
 			tap: (event) => {
 				if (isCaught) player.letGo();
-				else if (!player.isPlaying || event.timeStamp - pressedAt < tapTime) this.goToPlace(pressed);
+				else if (!isAgain && (!player.isPlaying || event.timeStamp - pressedAt < tapTime)) this.goThere(at, targets);
 			},
 		});
 		canvas.addEventListener('pointermove', (event) => {
-			canvas.style.cursor = event.buttons === 0 && this.findTarget(event) ? 'pointer' : '';
+			canvas.style.cursor = event.buttons === 0 && this.findTargets(event).length > 0 ? 'pointer' : '';
 		});
 		// The arrow keys go on from where it was pressed, but a listener who writes goes on writing.
 		canvas.addEventListener('mousedown', (event) => {
@@ -218,28 +219,31 @@ export class Timeline {
 		this.running = requestAnimationFrame(step);
 	}
 
-	private goToPlace({ at, id }: Place) {
-		this.onTake(id === undefined ? 'along' : 'away');
-		if (id === undefined) this.player.goTo(at);
-		else this.onPick(id);
+	private goThere(at: number, targets: Target[]) {
+		const ids = targets.map(({ id }) => id).filter((id) => id !== undefined);
+		if (ids.length > 0) return this.onPick(ids);
+		this.onTake('along');
+		this.player.goTo(at);
 	}
 
-	/** What is where a finger is on the strip: a note, the start of a bar or a section, or else just that moment. */
-	private findPlace(event: PointerEvent): Place {
+	/** The moment under a finger on the strip. */
+	private findMoment(event: PointerEvent) {
 		const box = this.strip.canvas.getBoundingClientRect();
 		const away = event.clientX - box.left - box.width / 2;
-		return this.findTarget(event) ?? { at: this.getMiddle(this.getShown(getFrameTime())) + away / perSecond };
+		return this.getMiddle(this.getShown(getFrameTime())) + away / perSecond;
 	}
 
-	private findTarget(event: PointerEvent) {
+	/** What is under a finger on the strip: the nearest note, then others there, in turn, or a section's or a bar's start. */
+	private findTargets(event: PointerEvent) {
 		const box = this.strip.canvas.getBoundingClientRect();
 		const x = event.clientX - box.left;
 		const y = event.clientY - box.top;
 		const under = this.targets.filter(({ left, right, top, bottom }) => x >= left && x < right && y >= top && y < bottom);
-		// Of notes close to each other, the nearest.
-		const toMiddle = ({ left, right }: Target) => Math.abs((left + right) / 2 - x);
-		const [note] = under.filter(({ id }) => id !== undefined).sort((a, b) => toMiddle(a) - toMiddle(b));
-		return note ?? under.at(-1);
+		const notes = under.filter(({ id }) => id !== undefined);
+		if (notes.length === 0) return under.slice(-1);
+		const distances = notes.map(({ left, right }) => Math.abs((left + right) / 2 - x));
+		const nearest = distances.indexOf(Math.min(...distances));
+		return [...notes.slice(nearest), ...notes.slice(0, nearest)];
 	}
 
 	/** On the map the song goes where the finger is. */
@@ -356,11 +360,11 @@ export class Timeline {
 		}
 		context.font = `600 ${0.8125 * rem}px ${this.font}`;
 		song.sections.forEach((_, index) => this.drawSection(index, toX, top));
-		for (const { id, at } of this.marks) this.drawMark(toX(at), top, foot, at, id);
+		this.drawMarks(toX, top, foot);
 
 		context.fillStyle = this.getColour('text-bright');
 		context.fillRect(pointer - 1, 0, 2, foot);
-		if (this.ring !== undefined) this.drawMark(toX(this.ring), top, foot, this.ring);
+		if (this.ring !== undefined) this.drawRing(this.ring, toX(this.ring), foot);
 	}
 
 	/** Draws how loud a bar is, slice by slice, paler where it is still to come. */
@@ -427,19 +431,48 @@ export class Timeline {
 		this.targets.push({ left, right: left + tag, top: 0, bottom: height, at });
 	}
 
-	/** Draws a note's mark, or, for the one being written, which has no ID, a ring. */
-	private drawMark(x: number, top: number, foot: number, at: number, id?: string) {
+	/** Draws the notes' marks: a line for each, and a dot, or one with their number for some that are close to each other. */
+	private drawMarks(toX: (at: number) => number, top: number, foot: number) {
 		const { rem, strip } = this;
-		const { context, height, width } = strip;
-		const reach = 0.875 * rem;
-		if (x < -reach || x > width + reach) return;
-		const middle = foot + 0.4375 * rem;
+		const { context } = strip;
+		const dots: { first: number; last: number; count: number }[] = [];
 		context.fillStyle = this.getColour('link');
-		if (id !== undefined) context.fillRect(x - 0.5, top, 1, foot - top);
-		strip.drawDot(x, middle, 0.3125 * rem);
-		context.fillStyle = this.getColour('surface');
-		if (id === undefined) strip.drawDot(x, middle, 0.1875 * rem);
-		this.targets.push({ left: x - reach, right: x + reach, top: foot, bottom: height, at, id });
+		for (const { at, id } of this.marks) {
+			const x = toX(at);
+			if (!this.addMark(x, foot, at, id)) continue;
+			context.fillRect(x - 0.5, top, 1, foot - top);
+			const dot = dots.at(-1);
+			if (dot && x - dot.first < 0.625 * rem) Object.assign(dot, { last: x, count: dot.count + 1 });
+			else dots.push({ first: x, last: x, count: 1 });
+		}
+		context.font = `700 ${0.625 * rem}px ${this.font}`;
+		for (const { first, last, count } of dots) {
+			const x = (first + last) / 2;
+			context.fillStyle = this.getColour('link');
+			strip.drawDot(x, foot + 0.4375 * rem, (count > 1 ? 0.4375 : 0.3125) * rem);
+			if (count === 1) continue;
+			context.fillStyle = this.getColour('surface');
+			context.fillText(String(count), x - context.measureText(String(count)).width / 2, foot + 0.65625 * rem);
+		}
+	}
+
+	/** Draws a ring where the note goes that is being written. */
+	private drawRing(at: number, x: number, foot: number) {
+		const { rem, strip } = this;
+		if (!this.addMark(x, foot, at)) return;
+		strip.context.fillStyle = this.getColour('link');
+		strip.drawDot(x, foot + 0.4375 * rem, 0.3125 * rem);
+		strip.context.fillStyle = this.getColour('surface');
+		strip.drawDot(x, foot + 0.4375 * rem, 0.1875 * rem);
+	}
+
+	/** Has a tap around there go to a note, or to where one is being written. Says whether that is in view. */
+	private addMark(x: number, foot: number, at: number, id?: string) {
+		const { width, height } = this.strip;
+		const reach = 0.875 * this.rem;
+		if (x < -reach || x > width + reach) return false;
+		this.targets.push({ at, id, left: x - reach, right: x + reach, top: foot, bottom: height });
+		return true;
 	}
 
 	/** Draws the whole song, with a frame around what the strip shows of it, if that is elsewhere now. */
