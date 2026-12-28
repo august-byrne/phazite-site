@@ -73,13 +73,14 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 	}
 
 	try {
+		// A Mac that has just switched an iPhone on takes its time.
 		for (let tries = 0; ; tries += 1) {
 			try {
 				await call('GET', '/status');
 				break;
 			} catch (error) {
-				if (tries === 50) throw error;
-				await pause(100);
+				if (tries === 100) throw error;
+				await pause(500);
 			}
 		}
 		const { sessionId, capabilities } = await call('POST', '/session', { capabilities: { alwaysMatch: wants } });

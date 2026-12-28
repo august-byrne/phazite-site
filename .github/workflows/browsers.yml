@@ -51,7 +51,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; else sudo apt-get install -yq ffmpeg; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; else sudo apt-get update -q; sudo apt-get install -yq ffmpeg; fi
 
       - name: Let Safari be driven
         if: runner.os == 'macOS'

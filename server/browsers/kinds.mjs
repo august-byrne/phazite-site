@@ -62,6 +62,19 @@ function inPage({ lowest, rise }) {
 		return (step / width - lowest) / rise + width / 2;
 	}
 
+	/** How far from where the player says it is the sound is that is heard, once it goes on after a jump: until then the
+	sound from before is still there, on some machines for more than a second. Nothing, if none is heard. */
+	async function compare() {
+		const found = [];
+		for (let last, times = 0; found.length < 5 && times < 50; times += 1) {
+			const at = hear();
+			if (at - last > 0.05 && at - last < 0.3) found.push(at - sound.currentTime);
+			last = at;
+			await wait(100);
+		}
+		return found.sort((a, b) => a - b)[found.length >> 1];
+	}
+
 	window.jump = async (place) => {
 		const began = performance.now();
 		const arrived = new Promise((done) => sound.addEventListener('seeked', () => done(true), { once: true }));
@@ -69,19 +82,13 @@ function inPage({ lowest, rise }) {
 		const isDone = await Promise.race([arrived, wait(6000)]);
 		const took = Math.round(performance.now() - began);
 		const says = sound.currentTime - place;
-		await wait(700);
-		const heard = [];
-		for (let times = 0; times < 7; times += 1) {
-			const at = hear();
-			if (at !== undefined) heard.push(at - sound.currentTime);
-			await wait(40);
-		}
+		await wait(300);
+		const heard = await compare();
 		const [from, now] = [sound.currentTime, performance.now()];
 		await wait(500);
 		const pace = (sound.currentTime - from) / ((performance.now() - now) / 1000);
-		const middle = heard.sort((a, b) => a - b)[heard.length >> 1];
 		const words = [isDone ? `${took} ms` : 'not done', `says ${says.toFixed(3)}`];
-		return [...words, `heard ${middle?.toFixed(3) ?? 'nothing'}`, `pace ${pace.toFixed(3)}`].join(', ');
+		return [...words, `heard ${heard?.toFixed(3) ?? 'nothing'}`, `pace ${pace.toFixed(3)}`].join(', ');
 	};
 }
 
