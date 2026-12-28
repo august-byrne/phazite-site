@@ -10,6 +10,9 @@ const source = sound.src;
 const button = find<HTMLButtonElement>('#play');
 const trouble = find('#trouble');
 
+/** How far from where it was sent a browser may be, in seconds: some go to the start of a frame of the MP3, which is 26 ms. */
+const reach = 0.05;
+
 export class Player {
 	/** Called when the song may be elsewhere: with each frame while it plays. */
 	onMove = () => {};
@@ -88,11 +91,11 @@ export class Player {
 		return sound.paused || this.isHeld || this.next !== undefined || this.from !== undefined ? 0 : sound.playbackRate;
 	}
 
-	/** Where the song is, in seconds: right where it was sent, though a browser may go to a frame of the MP3 (26 ms) before. */
+	/** Where the song is, in seconds: right where it was sent, until the browser is past its reach from there. */
 	get seconds() {
 		if (this.held !== undefined) return this.held;
 		if (this.next !== undefined) return this.next;
-		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) < 0.03) return this.from;
+		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) <= reach) return this.from;
 		return sound.currentTime;
 	}
 
@@ -155,7 +158,7 @@ export class Player {
 		const isKnown = sound.duration >= this.next;
 		if (isKnown) sound.currentTime = this.next;
 		// Another browser that can't go there stays where it is.
-		if (!isKnown || Math.abs(sound.currentTime - this.next) > 0.05) {
+		if (!isKnown || Math.abs(sound.currentTime - this.next) > reach) {
 			if (!this.isWhole) this.takeWhole();
 			else if (triesLeft > 0) this.timer = setTimeout(() => this.arrive(triesLeft - 1), 50);
 			else this.fail();
@@ -212,7 +215,7 @@ export class Player {
 
 		button.classList.toggle('playing', this.isPlaying);
 		// By its time: after a jump WebKit doesn't say that it plays on.
-		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > 0.05) this.from = undefined;
+		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > reach) this.from = undefined;
 		this.tellPlayed();
 		this.freeStuck();
 		button.classList.toggle('waiting', this.isPlaying && !this.isHeld && this.speed === 0);

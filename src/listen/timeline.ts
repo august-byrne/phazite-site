@@ -16,6 +16,8 @@ const throwSpeed = 0.25;
 const slowingTime = 325;
 /** How long the strip takes to a place it is sent to, in milliseconds. */
 const jumpTime = 250;
+/** How strongly the strip is pulled to where the song is while that plays: most of the way in half a second. */
+const pull = 6;
 /** How long a tap on a song that plays may take, in milliseconds. Longer, a finger only rests there. */
 const tapTime = 500;
 /** How much of its colour the song has where it is still to come. */
@@ -58,8 +60,9 @@ export class Timeline {
 	private ring: number | undefined;
 	private targets: Target[] = [];
 
-	/** Where the song is shown, in seconds, and the time of the frame that showed it there. */
+	/** Where the song is shown, in seconds, how many of those go by there in one, and the time of the frame that showed it. */
 	private at = 0;
+	private pace = 0;
 	private shownAt = 0;
 	/** How far from there the strip was after the last jump, in seconds, and when that was. */
 	private lag = 0;
@@ -92,18 +95,28 @@ export class Timeline {
 	/** Shows the song where it is now: with each frame while it plays. */
 	show() {
 		const { player, song } = this;
-		const { seconds } = player;
+		const { seconds, speed } = player;
 		const now = getFrameTime();
 		const shown = this.getShown(now);
-		// Firefox tells the time of a song that plays in steps of 40 ms. The strip goes evenly over them.
-		const expected = this.at + (player.speed * (now - this.shownAt)) / 1000;
-		const isEven = player.speed > 0 && Math.abs(seconds - expected) < 0.06;
-		this.at = isEven ? expected + (seconds - expected) / 10 : seconds;
+		const passed = (now - this.shownAt) / 1000;
 		this.shownAt = now;
-		if (!player.isHeld && Math.abs(seconds - expected) > 0.3) this.jump(shown - this.at, now);
+		// How far it would be from the song had both gone on evenly since the last frame.
+		const off = this.at + speed * passed - seconds;
+		if (speed > 0 && Math.abs(off) < 0.5) {
+			// As a song starts, a browser's time may stand, leap or go back until the sound is heard, and Firefox's always goes in
+			// steps of 40 ms. The strip goes softly over all that, pulled to the song as by a spring that never swings past it.
+			const by = (this.pace - speed + pull * off) * passed;
+			const left = Math.exp(-pull * passed);
+			this.at = seconds + (off + by) * left;
+			this.pace = speed + (this.pace - speed - pull * by) * left;
+		} else {
+			this.at = seconds;
+			if (!player.isHeld && (this.pace > 0 || Math.abs(off) > 0.3)) this.jump(shown - this.at, now);
+			this.pace = speed;
+		}
 
-		const bar = getBarAt(song, seconds);
-		const time = formatExactTime(seconds);
+		const bar = getBarAt(song, this.at);
+		const time = formatExactTime(this.at);
 		setText(find('#bar'), `Bar ${bar}`);
 		setText(find('#section'), getSectionAt(song, bar)?.name ?? '');
 		setText(find('#time'), time);
