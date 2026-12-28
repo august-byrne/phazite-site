@@ -64,7 +64,7 @@ export class Timeline {
 	private at = 0;
 	private pace = 0;
 	private shownAt = 0;
-	/** How far from there the strip was after the last jump, in seconds, and when that was. */
+	/** How far from there the strip was after the last jump or stop, in seconds, and when that was. */
 	private lag = 0;
 	private jumpedAt = 0;
 	/** What draws the next frame, what moves a strip that was thrown, and what lets go of one that the wheel moved. */
@@ -103,11 +103,11 @@ export class Timeline {
 		// How far it would be from the song had both gone on evenly since the last frame.
 		const off = this.at + speed * passed - seconds;
 		if (speed > 0 && Math.abs(off) < 0.5) {
-			// As a song starts, a browser's time may stand, leap or go back until the sound is heard, and Firefox's always goes in
-			// steps of 40 ms. The strip goes softly over all that, pulled to the song as by a spring that never swings past it.
+			// As a song starts, a browser's time may stand or leap until the sound is heard, and Firefox's always goes in steps of
+			// 40 ms. The strip goes softly over all that, up to the song's end, as if pulled by a spring that doesn't swing.
 			const by = (this.pace - speed + pull * off) * passed;
 			const left = Math.exp(-pull * passed);
-			this.at = seconds + (off + by) * left;
+			this.at = Math.min(seconds + (off + by) * left, Math.max(seconds, song.seconds));
 			this.pace = speed + (this.pace - speed - pull * by) * left;
 		} else {
 			this.at = seconds;
@@ -161,13 +161,7 @@ export class Timeline {
 				target = this.findTarget(event);
 				at = this.findMoment(event);
 			},
-			take: () => {
-				this.onTake('along');
-				// From what the finger has under it, though the strip may be sliding to a place still.
-				const shown = this.getShown(getFrameTime());
-				this.lag = 0;
-				player.holdAt(shown);
-			},
+			take: () => this.hold(),
 			drag: (by) => player.holdAt(player.seconds - by / perSecond),
 			drop: (speed) => {
 				if (Math.abs(speed) >= throwSpeed && !reducedMotion.matches) this.run(-speed);
@@ -198,7 +192,7 @@ export class Timeline {
 				if (event.ctrlKey || event.buttons !== 0 || along === 0 || Math.abs(along) < Math.abs(event.deltaY)) return;
 				event.preventDefault();
 				this.stopRunning();
-				if (!player.isHeld) this.onTake('along');
+				if (!player.isHeld) this.hold();
 				player.holdAt(player.seconds + (along * (event.deltaMode === 0 ? 1 : 16)) / perSecond);
 				this.wheel = setTimeout(() => player.letGo(), 150);
 			},
@@ -209,6 +203,14 @@ export class Timeline {
 			this.stopRunning();
 			player.letGo();
 		});
+	}
+
+	/** Has a hand hold the song at what it has under it, though the strip may be sliding to a place still. */
+	private hold() {
+		this.onTake('along');
+		const shown = this.getShown(getFrameTime());
+		this.lag = 0;
+		this.player.holdAt(shown);
 	}
 
 	private stopRunning() {
@@ -293,7 +295,7 @@ export class Timeline {
 		canvas.addEventListener('mousedown', (event) => event.preventDefault());
 	}
 
-	/** The arrow keys go a bar on or back, with Shift a tenth of a second, and Page Up and Page Down a section. */
+	/** The arrow keys go a bar on or back from what shows, with Shift a tenth of a second, Page Up and Page Down a section. */
 	private listenToSlider() {
 		const { song, player, slider } = this;
 		const go = (seconds: number) => {
@@ -303,9 +305,9 @@ export class Timeline {
 		const goToBar = (bar: number) => go(song.bars[bar - 1] ?? 0);
 		slider.addEventListener('input', () => goToBar(Number(slider.value)));
 		slider.addEventListener('keydown', (event) => {
-			const bar = getBarAt(song, player.seconds);
+			const bar = getBarAt(song, this.at);
 			const isOn = event.key === 'ArrowRight' || event.key === 'ArrowUp';
-			if (event.shiftKey && event.key.startsWith('Arrow')) go(player.seconds + (isOn ? 0.1 : -0.1));
+			if (event.shiftKey && event.key.startsWith('Arrow')) go(this.at + (isOn ? 0.1 : -0.1));
 			else if (event.key === 'PageDown') goToBar(song.sections.find((section) => section.bar > bar)?.bar ?? countBars(song));
 			else if (event.key === 'PageUp') goToBar(song.sections.findLast((section) => section.bar < bar)?.bar ?? 1);
 			// The slider stays at its first bar and tells no one, but the song may have to go back to where that starts.
@@ -318,7 +320,7 @@ export class Timeline {
 	//==============================================================================
 	// Where the strip is.
 
-	/** Has the strip go to where the song jumped, from the side it came from, instead of being there at once. */
+	/** Has the strip go to where the song jumped or stopped, from the side it came from, instead of being there at once. */
 	private jump(from: number, now: number) {
 		if (reducedMotion.matches) return;
 		const half = this.strip.width / 2 / perSecond;
@@ -347,7 +349,7 @@ export class Timeline {
 	//==============================================================================
 	// Drawing.
 
-	/** Draws the song now, and with each frame until the strip is where the song jumped. */
+	/** Draws the song now, and with each frame until the strip is where the song jumped or stopped. */
 	private draw() {
 		cancelAnimationFrame(this.frame);
 		const shown = this.getShown(getFrameTime());

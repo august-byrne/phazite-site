@@ -12,6 +12,8 @@ const trouble = find('#trouble');
 
 /** How far from where it was sent a browser may be, in seconds: some go to the start of a frame of the MP3, which is 26 ms. */
 const reach = 0.05;
+/** How far a browser may set its time back once it knows how late the sound is heard, in seconds. */
+const setBack = 0.5;
 
 export class Player {
 	/** Called when the song may be elsewhere: with each frame while it plays. */
@@ -95,8 +97,11 @@ export class Player {
 	get seconds() {
 		if (this.held !== undefined) return this.held;
 		if (this.next !== undefined) return this.next;
-		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) <= reach) return this.from;
-		return sound.currentTime;
+		const at = sound.currentTime;
+		if (this.from !== undefined && Math.abs(at - this.from) <= reach) return this.from;
+		// A song that plays doesn't go back, though the browser's time may: it waits until that has caught up.
+		const back = this.playedTo - at;
+		return back > 0 && back < setBack && !sound.paused && !sound.seeking ? this.playedTo : at;
 	}
 
 	play() {
@@ -227,9 +232,10 @@ export class Player {
 	private tellPlayed() {
 		const { from, playedTo, seconds } = this;
 		// It is where the browser's own controls sent it before their event says so.
-		if (from !== undefined || sound.seeking || seconds <= playedTo) return;
+		if (from !== undefined || sound.seeking) return;
 		this.playedTo = seconds;
-		this.onPlayed(playedTo, seconds);
+		// Once it stops it may turn out to be a little before where it seemed to be.
+		if (seconds > playedTo) this.onPlayed(playedTo, seconds);
 	}
 
 	/** Tries again, with the whole file, if the sound failed: twice, as WebKitGTK may refuse that file at first. */
