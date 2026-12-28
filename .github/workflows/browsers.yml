@@ -1,0 +1,60 @@
+# Measures, in the browsers that the other tests can't use, how they play a share link's kind of file and others
+# (server/browsers/kinds.mjs), when the measurement changes and by hand (Actions > Browsers > Run workflow). What it finds
+# is on the run's page.
+# Actions are pinned to full commit hashes, as in the Phazite repository.
+name: Browsers
+
+on:
+  push:
+    paths:
+      - server/browsers/**
+      - .github/workflows/browsers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: server
+
+jobs:
+  kinds:
+    name: ${{ matrix.browser }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: safari, os: macos-26 }
+          - { browser: safari, os: macos-15 }
+          - { browser: iphone, os: macos-26 }
+          - { browser: iphone, os: xcode-27 }
+          - { browser: iphone-18, os: macos-15 }
+          - { browser: firefox, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Get ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; else sudo apt-get install -yq ffmpeg; fi
+
+      - name: Let Safari be driven
+        if: runner.os == 'macOS'
+        run: sudo safaridriver --enable
+
+      - run: node browsers/kinds.mjs ${{ matrix.browser }} | tee "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Drives a real browser through its maker's own driver (WebDriver): Safari on a Mac, Safari on an iPhone that Xcode
+// simulates (`iphone`, or `iphone-18` for one with iOS 18), and Firefox. On Linux, `webkit` is a small browser with
+// Safari's engine, to try these scripts with.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { setTimeout as pause } from 'node:timers/promises';
+
+const browsers = {
+	safari: { driver: ['safaridriver', '-p'], wants: { browserName: 'safari' } },
+	firefox: {
+		driver: ['geckodriver', '-p'],
+		wants: { browserName: 'firefox', 'moz:firefoxOptions': { args: ['-headless'] } },
+	},
+	webkit: {
+		driver: ['WebKitWebDriver', '--port'],
+		wants: {
+			'webkitgtk:browserOptions': {
+				binary: '/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser',
+				args: ['--automation'],
+			},
+		},
+	},
+};
+
+/** Switches a simulated iPhone on, with the newest iOS there is, or the newest that starts with these numbers. */
+function startPhone(version = '') {
+	const list = execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8' });
+	const phones = Object.entries(JSON.parse(list).devices).flatMap(([system, devices]) => {
+		const [, numbers] = /iOS-([\d-]+)$/.exec(system) ?? [];
+		const isAsked = numbers !== undefined && `${numbers}-`.startsWith(version && `${version}-`);
+		return isAsked ? devices.filter(({ name }) => name.startsWith('iPhone')).map(({ udid }) => ({ numbers, udid })) : [];
+	});
+	const [phone] = phones.sort((a, b) => b.numbers.localeCompare(a.numbers, 'en', { numeric: true }));
+	if (!phone) throw new Error(`Xcode has no iPhone with iOS ${version}.`);
+	execFileSync('xcrun', ['simctl', 'bootstatus', phone.udid, '-b'], { stdio: 'inherit' });
+	return {
+		driver: ['safaridriver', '-p'],
+		wants: {
+			browserName: 'safari',
+			platformName: 'iOS',
+			'safari:useSimulator': true,
+			'safari:deviceUDID': phone.udid,
+		},
+	};
+}
+
+/** Starts one of the browsers. Call `quit()` in the end, whatever happens. */
+export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
+	const [, version] = /^iphone(?:-(\d+))?$/.exec(name) ?? [];
+	const { driver, wants } = name?.startsWith('iphone') ? startPhone(version) : (browsers[name] ?? {});
+	if (!driver) throw new Error(`Name a browser: ${Object.keys(browsers).join(', ')}, or iphone.`);
+	const [program, flag] = driver;
+	const running = spawn(program, flag === '-p' ? [flag, String(port)] : [`${flag}=${port}`], { stdio: 'inherit' });
+	let session = '';
+
+	async function call(method, address, body = {}) {
+		const answer = await fetch(`http://localhost:${port}${address}`, {
+			method,
+			headers: { 'Content-Type': 'application/json' },
+			body: method === 'POST' ? JSON.stringify(body) : undefined,
+			signal: AbortSignal.timeout(300_000),
+		});
+		const { value } = await answer.json();
+		if (!answer.ok) throw new Error(`${value.error}: ${value.message}`);
+		return value;
+	}
+	const post = (address, body) => call('POST', session + address, body);
+
+	async function quit() {
+		if (session) await call('DELETE', session).catch(() => {});
+		running.kill();
+	}
+
+	try {
+		for (let tries = 0; ; tries += 1) {
+			try {
+				await call('GET', '/status');
+				break;
+			} catch (error) {
+				if (tries === 50) throw error;
+				await pause(100);
+			}
+		}
+		const { sessionId, capabilities } = await call('POST', '/session', { capabilities: { alwaysMatch: wants } });
+		session = `/session/${sessionId}`;
+		await post('/timeouts', { script: 120_000, pageLoad: 60_000 });
+		return {
+			title: `${capabilities.browserName} ${capabilities.browserVersion} on ${capabilities.platformName}`,
+			open: (url) => post('/url', { url }),
+			run: (script, ...args) => post('/execute/sync', { script, args }),
+			/** Runs a script whose last argument is what to call with its result. */
+			runLater: (script, ...args) => post('/execute/async', { script, args }),
+			async click(selector) {
+				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
+				await post(`/element/${element}/click`);
+			},
+			async type(selector, text) {
+				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
+				await post(`/element/${element}/value`, { text });
+			},
+			/** Waits until a script returns something, and returns that. */
+			async waitFor(script, ...args) {
+				for (let tries = 0; tries < 200; tries += 1) {
+					const value = await post('/execute/sync', { script, args });
+					if (value) return value;
+					await pause(100);
+				}
+				throw new Error(`Waited in vain: ${script}`);
+			},
+			quit,
+		};
+	} catch (error) {
+		await quit();
+		throw error;
+	}
+}
