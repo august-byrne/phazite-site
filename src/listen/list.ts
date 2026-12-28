@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// All the notes on a listening page (src/pages/listen.astro, at #notes), in the song's order and by its sections, for
+// All the notes on a listening page (ListeningPage.astro, at #notes), in the song's order and by its sections, for
 // whoever made the song to go through. A press on a note plays the song from there, as do the buttons for the next one and
 // the one before, and the list goes along with the song. What was deleted or cancelled is there too, to have back.
 
-import { describeWriter, sort, type Note } from './notes';
-import { clone, find, reducedMotion, setAttribute } from './page';
+import { describeWriter, getLook, sort, type Note } from './notes';
+import { clone, find, reducedMotion, setAttribute, setChildren } from './page';
 import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, type Section, type Song } from './song';
 
 /** The bars a note stays lit for once the song has come to it, where no other follows it sooner. */
 export const barsLit = 4;
 /** How long after the page last scrolled it is at rest, in milliseconds. */
-const restTime = 200;
+export const restTime = 200;
 
 /** What can be done with a note where it shows. */
 export interface NoteActions {
@@ -45,9 +45,13 @@ export function makeNote(note: Note, song: Song, actions: NoteActions) {
 	find('.text', element).textContent = note.text;
 	find('.name', element).textContent = describeWriter(note, song);
 	const edit = find('.edit', element);
+	const remove = find('.delete', element);
+	if (note.isOthers) {
+		edit.remove();
+		remove.remove();
+	}
 	edit.ariaLabel = `Edit the note at ${at}`;
 	edit.addEventListener('click', () => actions.edit(note));
-	const remove = find('.delete', element);
 	remove.ariaLabel = `Delete the note at ${at}`;
 	remove.addEventListener('click', () => actions.remove(note));
 	return element;
@@ -74,6 +78,9 @@ export class NoteList {
 
 	private notes: readonly Note[] = [];
 	private offers: readonly Offer[] = [];
+	/** The rows there are, by their IDs, each with what it shows, and the parts they are in. */
+	private rows = new Map<string, { shows: string | Offer; element: HTMLElement }>();
+	private parts = new Map<Section | undefined, HTMLElement>();
 	/** Whose notes show, if not everyone's. */
 	private name: string | undefined;
 	/** The note that is open, by its ID: the one pressed last. */
@@ -84,7 +91,7 @@ export class NoteList {
 	/** The note the list is at, by its ID: the one the song passed last, or none before the first. */
 	private place: string | undefined;
 	/** When the page last scrolled. */
-	private scrolledAt = 0;
+	private scrolledAt = -restTime;
 
 	constructor(
 		private readonly song: Song,
@@ -101,6 +108,16 @@ export class NoteList {
 			});
 		}
 		window.addEventListener('scroll', () => (this.scrolledAt = performance.now()), { passive: true });
+	}
+
+	/** Whether the page still moves: its reader scrolls it, or it goes along with the song. */
+	get isMoving() {
+		return performance.now() - this.scrolledAt < restTime;
+	}
+
+	/** Whether it shows where the song is, and goes along from there. */
+	get isWithSong() {
+		return isInView(this.findPlace());
 	}
 
 	/** The notes that show: everyone's, or one listener's. */
@@ -137,8 +154,8 @@ export class NoteList {
 		}
 		const here = this.getHere()?.id;
 		// Where the reader is shows once the page is at rest.
-		if (here === this.place || performance.now() - this.scrolledAt < restTime) return;
-		if (isInView(this.findPlace())) this.goToSong();
+		if (here === this.place || this.isMoving) return;
+		if (this.isWithSong) this.goToSong();
 		else this.place = here;
 	}
 
@@ -161,6 +178,22 @@ export class NoteList {
 		this.place = this.getHere()?.id;
 		scrollTo(0, wasAt ?? 0);
 		if (wasAt === undefined && this.place) this.findPlace()?.scrollIntoView({ block: 'center' });
+	}
+
+	/** Makes a change to the list, and has what the reader has before them, there or elsewhere, stay where it is. */
+	keepPlace(change: () => void) {
+		const before = scrollY;
+		const top = find('header').getBoundingClientRect().bottom;
+		const places = [...this.box.querySelectorAll('.note')]
+			.map((note) => ({ id: note.id, box: note.getBoundingClientRect() }))
+			.filter(({ box }) => box.bottom > top);
+		change();
+		// The first may be gone.
+		const row = places.find(({ id }) => document.getElementById(id));
+		const now = row && document.getElementById(row.id);
+		// At the very top the list starts, whatever is new there.
+		if (now && before > 0) scrollBy(0, now.getBoundingClientRect().top - row.box.top);
+		else scrollTo(0, before);
 	}
 
 	//==============================================================================
@@ -186,25 +219,37 @@ export class NoteList {
 		return button;
 	}
 
+	/** Puts the rows there. Those that look as before are left alone, whatever their reader does with them just then. */
 	private fill() {
-		const { actions, name, song } = this;
+		const { name, song } = this;
 		const offers = this.offers.filter((offer) => name === undefined || offer.name === name);
-		const parts: HTMLElement[] = [];
-		let section: Section | undefined;
+		const before = { rows: this.rows, parts: this.parts };
+		this.rows = new Map();
+		const inPart = new Map<Section | undefined, HTMLElement[]>();
 		for (const item of sort([...this.shown, ...offers])) {
-			const its = getSectionAt(song, getBarAt(song, item.at));
-			if (parts.length === 0 || its !== section) parts.push(makePart((section = its)));
-			const element = 'kind' in item ? makeOffer(item, actions) : makeNote(item, song, actions);
-			element.id = getRowID(item);
-			const row = document.createElement('li');
-			row.append(element);
-			find('ol', parts.at(-1)).append(row);
+			const id = getRowID(item);
+			const shows = describeRow(item);
+			const old = before.rows.get(id);
+			const row = old?.shows === shows ? old : { shows, element: this.makeRow(item) };
+			this.rows.set(id, row);
+			const section = getSectionAt(song, getBarAt(song, item.at));
+			inPart.set(section, [...(inPart.get(section) ?? []), row.element]);
 		}
-		this.box.replaceChildren(...parts);
-		find('#none').hidden = parts.length > 0;
+		this.parts = new Map([...inPart.keys()].map((section) => [section, before.parts.get(section) ?? makePart(section)]));
+		for (const [section, part] of this.parts) setChildren(find('ol', part), inPart.get(section) ?? []);
+		setChildren(this.box, [...this.parts.values()]);
 		this.place = this.getHere()?.id;
 		this.setOpen(this.open);
 		this.showLit();
+	}
+
+	private makeRow(item: Note | Offer) {
+		const { actions, song } = this;
+		const element = 'kind' in item ? makeOffer(item, actions) : makeNote(item, song, actions);
+		element.id = getRowID(item);
+		const row = document.createElement('li');
+		row.append(element);
+		return row;
 	}
 
 	private showLit() {
@@ -263,6 +308,11 @@ export class NoteList {
 export function getRowID(item: Note | Offer) {
 	if (!('kind' in item)) return `note-${item.id}`;
 	return item.kind === 'removed' ? 'removed' : `unsaved-${item.id}`;
+}
+
+/** What a row shows. Two alike do the same, but for what can be had back: each of that is like none but itself. */
+export function describeRow(item: Note | Offer) {
+	return 'kind' in item ? item : getLook(item);
 }
 
 function isInView(row: HTMLElement | null) {

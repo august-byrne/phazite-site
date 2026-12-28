@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The notes a listening page's song has just played past (src/pages/listen.astro). Each shows over the pointer for as long
+// The notes a listening page's song has just played past (ListeningPage.astro). Each shows over the pointer for as long
 // as it takes to read, the last one nearest to it, and a press opens it.
 
-import { describeWriter, type Note, type Notes } from './notes';
+import { describeWriter, type Note, type NoteKeeper } from './notes';
 import { clone, find, reducedMotion } from './page';
 import type { Player } from './player';
 import type { Song } from './song';
@@ -28,7 +28,7 @@ export class PassingNotes {
 
 	constructor(
 		private readonly song: Song,
-		private readonly notes: Notes,
+		private readonly notes: NoteKeeper,
 		private readonly player: Player
 	) {
 		document.addEventListener('pointerdown', (event) => {

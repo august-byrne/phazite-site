@@ -7,7 +7,7 @@ import { followHand } from './hand';
 import { find, isPressedAgain, reducedMotion, setAttribute, setText } from './page';
 import { Picture } from './picture';
 import type { Player } from './player';
-import { countBars, describeBar, formatExactTime, getBarAt, getSectionAt, type Song } from './song';
+import { countBars, describeBar, formatExactTime, formatTime, getBarAt, getSectionAt, type Song } from './song';
 
 /** How long a second of the song is on the strip, in pixels: a whole one for each picture of a screen that shows 60. */
 const perSecond = 60;
@@ -84,12 +84,15 @@ export class Timeline {
 	) {
 		this.levels = Uint8Array.from(atob(song.waveform), (letter) => letter.charCodeAt(0));
 		this.slices = this.levels.length / countBars(song);
+		this.slider.max = String(countBars(song));
+		find('#whole').textContent = formatTime(song.seconds);
 
 		this.listenToStrip();
 		this.listenToMap();
 		this.listenToSlider();
 		document.fonts.addEventListener('loadingdone', () => this.readStyles());
 		this.readStyles();
+		this.show();
 	}
 
 	/** Shows the song where it is now: with each frame while it plays. */

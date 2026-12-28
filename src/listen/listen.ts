@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What the listening page does (src/pages/listen.astro): the player (player.ts), and the listener's notes, each written
-// at a moment of the song and kept in their browser (notes.ts). It shows the song (timeline.ts), with a bubble over the
-// pointer for the note that is open or being written there and for those it plays past (passing.ts), or else all the notes
-// (list.ts).
+// What the listening page does (ListeningPage.astro): the player (player.ts), and the notes, each written at a moment of
+// the song and kept in the listener's browser (notes.ts) or, on a song that came by a link, for everyone who has that
+// (shared-notes.ts). It shows the song (timeline.ts), with a bubble over the pointer for the note that is open or being
+// written there and for those it plays past (passing.ts), or else all the notes (list.ts).
 
-import { barsLit, getRowID, makeNote, makeOffer, NoteList, type NoteActions, type Offer } from './list';
-import { countNotes, keep, Notes, readKept, writeNotes, type Note } from './notes';
-import { clone, find, keepFocus, setAttribute, setText } from './page';
+import { barsLit, describeRow, getRowID, makeNote, makeOffer, NoteList, restTime, type NoteActions, type Offer } from './list';
+import { countNotes, keep, Notes, readKept, writeNotes, type Note, type NoteKeeper } from './notes';
+import { clone, find, keepFocus, setAttribute, setText, whenLetGo } from './page';
 import { PassingNotes } from './passing';
 import { Player } from './player';
+import { SharedNotes } from './shared-notes';
 import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, parseTime, type Song } from './song';
 import { Timeline } from './timeline';
 
@@ -21,7 +22,7 @@ type Draft = Pick<Note, 'id' | 'at' | 'text' | 'name'>;
 const song = JSON.parse(find('#data').textContent ?? '') as Song;
 const player = new Player(song);
 const timeline = new Timeline(song, player);
-const notes = new Notes(song.id);
+const notes: NoteKeeper = song.notes ? new SharedNotes(song, song.notes) : new Notes(song.id);
 const passing = new PassingNotes(song, notes, player);
 const keptName = 'phazite-listener';
 const keptDraft = `phazite-draft-${song.id}`;
@@ -42,10 +43,12 @@ let openedAt = 0; // where the song was then, in seconds
 let writing: Draft | undefined;
 let offers: readonly Offer[] = []; // what can be had back, the last one last
 let offered: Offer | undefined; // the one the card shows where no note is open
+let onCard: string | Offer | undefined; // what the card shows
 let goesBackTo: number | undefined; // how far all the notes were scrolled, if the listener came from there to change one
 let goesOnAt: number | undefined; // where the song goes on, if it played when the listener began to write
 let isCarried = false; // whether the note being written goes along as the listener moves the strip
 let speaking: ReturnType<typeof setTimeout> | undefined;
+let untilRest: ReturnType<typeof setTimeout> | undefined; // what others changed shows then
 
 //==============================================================================
 // The two views.
@@ -144,13 +147,32 @@ function showNotes() {
 	find('#count').textContent = all.length > 0 ? String(all.length) : '';
 	find('#copy').hidden = all.length === 0;
 	find('#text-to-copy').hidden = true;
-	find('#how').hidden = all.length > 0;
+	find('#how').hidden = all.some(({ isOthers }) => !isOthers);
+	find('#none').hidden = all.length + offers.length > 0 || !notes.isLoaded;
+	const where = notes.describe();
 	const kept = find('#kept');
-	kept.hidden = all.length === 0;
-	kept.classList.toggle('warning', !notes.areKept);
-	const where = notes.areKept ? 'only in this browser' : 'gone once this page closes';
-	kept.textContent = `Your notes are ${where}. Copy them to send them.`;
+	kept.hidden = !where;
+	kept.classList.toggle('warning', where?.isWarning ?? false);
+	setText(kept, where?.text ?? '');
 	followSong();
+}
+
+/** Shows the notes anew, as someone else changed them: another tab, or another listener. */
+function showChanged() {
+	const isCopied = document.activeElement?.matches('#text-to-copy');
+	const goesAlong = player.isPlaying && list.isWithSong;
+	list.keepPlace(() => {
+		keepFocus(showNotes);
+		if (isCopied) showText();
+	});
+	if (goesAlong) list.goToSong();
+}
+
+/** The same, but neither from under a finger that is just pressing one nor while the page moves, which would stop it. */
+function showOthers() {
+	clearTimeout(untilRest);
+	if (list.isMoving) untilRest = setTimeout(notes.onChange, restTime);
+	else showChanged();
 }
 
 /** Opens a note, or none: on the card over the pointer, and among the others. */
@@ -166,18 +188,25 @@ function showCard() {
 	const hadFocus = card.contains(document.activeElement);
 	const isFree = view === 'song' && !writing;
 	const note = isFree ? notes.find(open) : undefined;
-	passing.slide(() => {
-		card.replaceChildren();
-		if (note) {
-			const close = clone('#close');
-			close.addEventListener('click', () => openNote(undefined));
-			card.append(makeNote(note, song, actions), close);
-		} else if (isFree && offered && offers.includes(offered)) card.append(makeOffer(offered, actions));
-		card.hidden = card.childElementCount === 0;
-		if (!card.hidden) card.scrollIntoView({ block: 'nearest' });
-	});
+	const it = note ?? (isFree && offered && offers.includes(offered) ? offered : undefined);
+	const before = onCard;
+	onCard = it && describeRow(it);
+	keepFocus(() =>
+		passing.slide(() => {
+			if (onCard !== before) card.replaceChildren(...(it ? makeCard(it) : []));
+			card.hidden = !it;
+			if (it) card.scrollIntoView({ block: 'nearest' });
+		})
+	);
 	// Where the space bar goes on playing and stopping the song.
 	if (hadFocus && !card.contains(document.activeElement)) find('#play').focus({ preventScroll: true });
+}
+
+function makeCard(it: Note | Offer) {
+	if ('kind' in it) return [makeOffer(it, actions)];
+	const close = clone('#close');
+	close.addEventListener('click', () => openNote(undefined));
+	return [makeNote(it, song, actions), close];
 }
 
 /** Offers something to have back: among the notes, and on the card, until something else is there. */
@@ -484,6 +513,7 @@ find('#copy').addEventListener('click', async () => {
 		say(`${countNotes(shown.length)} copied.`);
 	} catch {
 		showText();
+		find('#text-to-copy').scrollIntoView({ block: 'nearest' });
 	}
 });
 
@@ -496,9 +526,8 @@ function showText() {
 	const field = find<HTMLTextAreaElement>('#text-to-copy');
 	field.value = writeNotes(song, getShown());
 	field.hidden = false;
-	field.focus();
+	field.focus({ preventScroll: true });
 	field.select();
-	field.scrollIntoView({ block: 'nearest' });
 }
 
 //==============================================================================
@@ -536,7 +565,7 @@ function say(text: string) {
 }
 
 function makeID() {
-	return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+	return crypto.randomUUID?.() ?? `${Date.now()}-${String(Math.random()).slice(2)}`;
 }
 
 player.onMove = () => {
@@ -575,13 +604,15 @@ window.addEventListener('hashchange', () => {
 	if (readView() !== view) showView(readView());
 	history.scrollRestoration = 'auto';
 });
-window.addEventListener('storage', (event) => {
-	if (event.key !== notes.keptAs) return;
+notes.onChange = () => whenLetGo(showOthers);
+/** Takes up what another tab did. */
+function readNotes() {
 	notes.read();
-	const isCopied = document.activeElement?.matches('#text-to-copy');
-	keepFocus(showNotes);
-	if (isCopied) showText();
-});
+	notes.onChange();
+}
+window.addEventListener('storage', ({ key }) => key === notes.keptAs && readNotes());
+// While the browser had the page put by, for its Back button, it may have told it nothing.
+window.addEventListener('pageshow', ({ persisted }) => persisted && readNotes());
 // Say, for the keyboard on the screen.
 window.addEventListener('resize', () => {
 	if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });

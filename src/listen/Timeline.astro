@@ -1,33 +1,26 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The song on a strip that slides under a pointer, and over that where it is. src/listen/timeline.ts draws and moves it,
-// as it does the map of the whole song, #map, which the page has beside its play button.
-import { countBars, describeBar, formatTime, getSectionAt, type Song } from './song';
-
-interface Props {
-	song: Song;
-}
-
-const { song } = Astro.props;
+// and writes what is said of the song, as it draws the map of the whole song, #map, which the page has beside its play
+// button.
 ---
 
 <div class="timeline">
 	<div class="readout">
-		<span class="here"><strong id="bar">Bar 1</strong> <span id="section">{getSectionAt(song, 1)?.name}</span></span>
+		<span class="here"><strong id="bar">Bar 1</strong> <span id="section"></span></span>
 		<span id="time">0:00.00</span>
-		<span class="whole">{formatTime(song.seconds)}</span>
+		<span id="whole"></span>
 	</div>
 	{/* For the keyboard and a screen reader. */}
 	<input
 		id="place"
 		type="range"
 		min="1"
-		max={countBars(song)}
+		max="1"
 		step="1"
 		value="1"
 		autocomplete="off"
 		aria-label="Place in the song"
-		aria-valuetext={describeBar(song, 1)}
 	/>
 	<canvas id="strip" aria-hidden="true"></canvas>
 </div>
@@ -73,7 +66,7 @@ const { song } = Astro.props;
 		font-variant-numeric: tabular-nums;
 	}
 
-	.whole {
+	#whole {
 		font-variant-numeric: tabular-nums;
 		text-align: end;
 	}

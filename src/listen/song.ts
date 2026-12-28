@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The song on a listening page (src/pages/listen.astro), as its file says (house-groove.json, which
-// scripts/listen-song.mjs makes), and where in it a moment and a bar are.
+// The song on a listening page (ListeningPage.astro), as the sample's file says (house-groove.json, which
+// scripts/listen-song.mjs makes) or Phazite told the sharing server (server/src/song.ts), and where in it a moment and a
+// bar are.
 
 /** The colours the app gives a song's sections, by the words it saves. */
 export type Colour =
@@ -23,6 +24,8 @@ export interface Section {
 export interface Song {
 	/** The listener's notes are kept under it. */
 	id: string;
+	/** Where everyone's notes are, for a song that came by a link: shared-notes.ts. */
+	notes?: string;
 	title: string;
 	/** The version of the song to hear: its name, and the day it was made, as 2026-12-26. */
 	version: { name: string; date: string };
@@ -30,7 +33,7 @@ export interface Song {
 	seconds: number;
 	/** Where each bar starts, in seconds, and, last, where the last one ends. */
 	bars: number[];
-	/** In the song's order; the first starts at bar 1. */
+	/** In the song's order. Before the first there may be bars in none, and a song may have none at all. */
 	sections: Section[];
 	/** How loud the song is, from 0 to 255, the same number of slices for each bar: a byte each, in base64. */
 	waveform: string;

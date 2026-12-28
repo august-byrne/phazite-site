@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* The listening page (src/pages/listen.astro), in the site's colours (src/styles/theme.css): its two views, the song with a
+/* The listening page (ListeningPage.astro), in the site's colours (src/styles/theme.css): its two views, the song with a
    bubble over the pointer for a note, and all the notes, and, at the window's foot where a thumb reaches it, the dock with
    the song (Timeline.astro has its strip's). */
 
@@ -213,6 +213,10 @@ h1 {
 	max-width: 40rem;
 	margin: 0.75rem 0 0;
 	color: var(--pz-text-muted);
+}
+
+.hint.warning {
+	color: var(--pz-warning);
 }
 
 .hint a,
@@ -744,6 +748,35 @@ footer {
 
 footer p {
 	margin: 0;
+}
+
+audio {
+	display: none;
+}
+
+/* Without scripts nothing here does anything but the browser's own player. */
+@media (scripting: none) {
+	.views,
+	.hint,
+	.dock {
+		display: none;
+	}
+
+	main {
+		flex: none;
+	}
+
+	/* Under the player. */
+	footer {
+		order: 1;
+	}
+
+	audio {
+		display: block;
+		width: calc(100% - 2 * var(--edge));
+		max-width: 60rem;
+		margin: 2rem auto;
+	}
 }
 
 /* The song. */

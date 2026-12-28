@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What the listening page's scripts share: they find what is on it (src/pages/listen.astro), make more of it, and take
-// presses that belong together as one.
+// What the listening page's scripts share: they find what is on it (ListeningPage.astro), make more of it, wait for the
+// end of a press, and take presses that belong together as one.
 
 /** Whether little should move. */
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -26,6 +26,16 @@ export function setAttribute(element: Element, name: string, value: string) {
 	if (element.getAttribute(name) !== value) element.setAttribute(name, value);
 }
 
+/** Has an element hold these, in this order. Those it has so already don't move, and keep the keyboard and a selection. */
+export function setChildren(element: Element, children: readonly Element[]) {
+	for (const child of [...element.children]) if (!children.includes(child)) child.remove();
+	let next = element.firstElementChild;
+	for (const child of children) {
+		if (child === next) next = next.nextElementSibling;
+		else element.insertBefore(child, next);
+	}
+}
+
 /** Makes a change that puts elements like those before in their place, and has the keyboard stay on the same one. */
 export function keepFocus(change: () => void) {
 	const focused = document.activeElement as HTMLElement | null;
@@ -38,6 +48,63 @@ export function keepFocus(change: () => void) {
 	);
 	(focused.id ? holder : alike)?.focus({ preventScroll: true });
 }
+
+//==============================================================================
+
+/** How soon after a finger goes up its click comes, in milliseconds, if one does. */
+const clickTime = 350;
+
+/** The fingers and buttons that are down, and what waits for the end of a press: for its click, which comes last. */
+const down = new Set<number>();
+const waiting = new Set<() => void>();
+let isPressed = false;
+let untilEnd: ReturnType<typeof setTimeout> | undefined;
+
+/** Does something at once, or, while something is pressed, right after the click that ends that. */
+export function whenLetGo(act: () => void) {
+	if (isPressed) waiting.add(act);
+	else act();
+}
+
+/** Has the press be over after so many milliseconds, if there is none then. */
+function endPress(wait: number) {
+	clearTimeout(untilEnd);
+	untilEnd = setTimeout(() => {
+		if (down.size > 0) return;
+		isPressed = false;
+		const acts = [...waiting];
+		waiting.clear();
+		for (const act of acts) act();
+	}, wait);
+}
+
+window.addEventListener(
+	'pointerdown',
+	({ pointerId }) => {
+		down.add(pointerId);
+		isPressed = true;
+	},
+	{ capture: true }
+);
+for (const type of ['pointerup', 'pointercancel'] as const)
+	window.addEventListener(
+		type,
+		({ pointerId }) => {
+			down.delete(pointerId);
+			endPress(clickTime);
+		},
+		{ capture: true }
+	);
+window.addEventListener('click', () => endPress(0), { capture: true });
+// The browser's own menu, where it opens with the press, keeps to itself that the button goes up.
+window.addEventListener(
+	'contextmenu',
+	() => {
+		down.clear();
+		endPress(0);
+	},
+	{ capture: true }
+);
 
 //==============================================================================
 

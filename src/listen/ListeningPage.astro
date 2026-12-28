@@ -1,0 +1,216 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A page to hear one version of a song on and leave notes at exact times, as a friend opens it from a link. It has two
+// views: the song, with nothing in the way of adding a note, and, at #notes, all the notes, for whoever made the song to
+// go through. The sample (src/pages/listen.astro) has its song from the start; the sharing server writes a link's song into
+// its page as it sends it (server/src/pages.ts). What moves on it is listen.ts's.
+import '@fontsource-variable/inter';
+import '../styles/theme.css';
+import './listen.css';
+import LucideIcon from '../components/LucideIcon.astro';
+import type { Song } from './song';
+import Timeline from './Timeline.astro';
+
+interface Props {
+	song: Song;
+	/** Where its sound is. */
+	sound: string;
+	/** Where Phazite's own site is, and Phazite's icon. */
+	home: string;
+	icon: string;
+}
+
+const { song, sound, home, icon } = Astro.props;
+const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(song.version.date));
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, viewport-fit=cover" />
+		<meta name="robots" content="noindex" />
+		<title>{song.title} | Phazite</title>
+		<meta name="description" content={`Hear ${song.title} and leave notes at exact times.`} />
+		<slot name="head" />
+		<link rel="icon" href={icon} type="image/svg+xml" />
+		{/* The theme the visitor picked on the site, or dark, as the rest of it (src/components/ThemeProvider.astro). */}
+		<script is:inline>
+			(() => {
+				let choice = null;
+				try {
+					choice = localStorage.getItem('starlight-theme');
+				} catch {}
+				const isLight = choice === 'light' || (choice === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+				document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+				document.documentElement.dataset.view = location.hash === '#notes' ? 'notes' : 'song';
+			})();
+		</script>
+	</head>
+	<body>
+		<header>
+			<a href={home} class="home">
+				<img src={icon} alt="" width="20" height="20" />
+				Phazite
+			</a>
+			<nav class="views" aria-label="Views">
+				<a href="#song">Song</a>
+				<a href="#notes">Notes <span id="count" class="count"></span></a>
+			</nav>
+		</header>
+
+		<main>
+			{/* Both views start here. */}
+			<div class="head" id="notes">
+				<div>
+					<h1 id="song">{song.title}</h1>
+					<p class="version">{song.version.name} · {date}</p>
+				</div>
+				<button type="button" id="copy" class="pz-button" hidden>
+					<LucideIcon name="copy" />
+					<span>Copy notes</span>
+				</button>
+			</div>
+			<p id="how" class="hint in-song">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
+			<p id="kept" class="hint" role="status" hidden></p>
+			<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="The notes as text" readonly hidden></textarea>
+
+			{/* Over the pointer: the notes the song has just played past, each for a moment, and the note that is open or being
+			written, or what was deleted or cancelled, to have back. */}
+			<div class="place in-song">
+				<div id="passing" aria-live="polite"></div>
+				<div id="card" class="bubble" role="group" aria-label="Note" tabindex="-1" hidden></div>
+				<form id="writing" class="bubble" hidden>
+					<p id="first" class="first" hidden>Save or cancel this note first.</p>
+					<div class="when">
+						<button type="button" id="time-back" class="pz-button" aria-label="A tenth of a second back">−</button>
+						<input
+							id="note-time"
+							type="text"
+							autocomplete="off"
+							spellcheck="false"
+							enterkeyhint="next"
+							aria-label="Time"
+							aria-describedby="note-place"
+						/>
+						<button type="button" id="time-on" class="pz-button" aria-label="A tenth of a second on">+</button>
+						<span id="note-place"><strong id="note-bar"></strong> <span id="note-section"></span></span>
+					</div>
+					<textarea
+						id="note-text"
+						rows="2"
+						maxlength="2000"
+						dir="auto"
+						aria-label="Note"
+						placeholder="Write a note"
+						required></textarea>
+					<div class="who">
+						<input
+							id="note-name"
+							type="text"
+							maxlength="60"
+							autocomplete="nickname"
+							aria-label="Your name"
+							placeholder="Your name"
+						/>
+						<button type="submit" class="pz-button primary">Save</button>
+					</div>
+					<button type="button" id="cancel" class="close" aria-label="Cancel"><LucideIcon name="x" /></button>
+				</form>
+			</div>
+
+			<section class="in-notes" aria-label="Notes">
+				<div id="people" class="people" role="group" aria-label="Whose notes" hidden></div>
+				<div id="list"></div>
+				<p id="none" class="hint" hidden>No notes yet. <a href="#song">Go to the song</a> to add one.</p>
+			</section>
+		</main>
+
+		<footer>
+			<slot />
+		</footer>
+
+		<p id="message" class="unseen" role="status"></p>
+
+		<section class="dock" aria-label="Player">
+			<p id="trouble" class="trouble" role="alert" hidden>
+				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
+			</p>
+			<Timeline />
+			<div class="transport">
+				<canvas id="map" aria-hidden="true"></canvas>
+				<button type="button" id="play" class="play" aria-label="Play">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path class="icon-play" d="M8 5.2v13.6L19 12z"></path>
+						<path class="icon-pause" d="M7.5 5.5v13M16.5 5.5v13"></path>
+					</svg>
+				</button>
+				<button type="button" id="add" class="pz-button in-song">
+					<LucideIcon name="message-square" />
+					<span>Add note</span>
+				</button>
+				<div class="steps in-notes">
+					<button type="button" id="previous" class="pz-button" aria-label="Previous note">
+						<LucideIcon name="chevron-left" />
+						Previous
+					</button>
+					<button type="button" id="next" class="pz-button" aria-label="Next note">
+						Next
+						<LucideIcon name="chevron-right" />
+					</button>
+				</div>
+			</div>
+		</section>
+
+		{/* The browser's own controls show only where scripts are off, in place of the dock (listen.css). */}
+		<audio id="sound" src={sound} preload="metadata" controls></audio>
+
+		<template id="note">
+			<div class="note" tabindex="-1">
+				<button type="button" class="time"></button>
+				<span class="bar"></span>
+				<p class="text" dir="auto"></p>
+				<div class="foot">
+					<span class="name"></span>
+					<button type="button" class="link edit">Edit</button>
+					<button type="button" class="link delete">Delete</button>
+				</div>
+			</div>
+		</template>
+
+		{/* Not for the Tab key, under which it would come and go: all the notes are, in their view. */}
+		<template id="passing-note">
+			<button type="button" class="bubble passing" tabindex="-1">
+				<span class="lines"><span class="name"></span><span class="text" dir="auto"></span></span>
+			</button>
+		</template>
+
+		<template id="offer">
+			<p class="offer">
+				<span></span>
+				<button type="button" class="link">Undo</button>
+				<button type="button" class="close" aria-label="Close"><LucideIcon name="x" /></button>
+			</p>
+		</template>
+
+		<template id="part">
+			<section class="part">
+				<h2></h2>
+				<ol></ol>
+			</section>
+		</template>
+
+		<template id="person">
+			<button type="button"><span class="name"></span> <span class="count"></span></button>
+		</template>
+
+		<template id="close">
+			<button type="button" class="close" aria-label="Close"><LucideIcon name="x" /></button>
+		</template>
+
+		<script is:inline type="application/json" id="data" set:html={JSON.stringify(song).replaceAll('<', '\\u003c')} />
+		<script>
+			import './listen';
+		</script>
+	</body>
+</html>

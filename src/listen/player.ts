@@ -9,6 +9,9 @@ const sound = find<HTMLAudioElement>('#sound');
 const source = sound.src;
 const button = find<HTMLButtonElement>('#play');
 const trouble = find('#trouble');
+/** Whether the browser plays no sound of this kind, Opus in an MP4 file. Safari knows it by the first of these names only. */
+const isTooOld =
+	source.endsWith('.m4a') && ['Opus', 'opus'].every((name) => !sound.canPlayType(`audio/mp4; codecs="${name}"`));
 
 /** How far from where it was sent a browser may be, in seconds: some go to the start of a frame of the MP3, which is 26 ms. */
 const reach = 0.05;
@@ -243,12 +246,13 @@ export class Player {
 		if (!sound.error) return;
 		// Chromium has stopped a song that played by now.
 		this.goesOn ||= button.classList.contains('playing');
-		if (this.takesLeft > 0) this.takeWhole();
+		if (this.takesLeft > 0 && !isTooOld) this.takeWhole();
 		else this.fail();
 	}
 
 	private fail() {
 		this.pause();
+		if (isTooOld) trouble.textContent = 'Update your browser to hear the song.';
 		trouble.hidden = false;
 	}
 

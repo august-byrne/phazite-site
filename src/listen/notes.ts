@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A listener's notes on a song (src/pages/listen.astro): kept in their browser and nowhere else, and written out as the
-// text they send.
+// The notes on a listening page (ListeningPage.astro), and how they are written out as text to send. Here is what keeps
+// a listener's own in their browser and nowhere else, as for the sample. Those on a song that came by a link are in
+// shared-notes.ts.
 
 import { describeBar, formatExactTime, getBarAt, type Song } from './song';
 
@@ -15,6 +16,27 @@ export interface Note {
 	version: string;
 	/** When it was written, in milliseconds: notes at the same moment are in this order. */
 	made: number;
+	/** Whether another listener wrote it, who alone can change it. */
+	isOthers?: boolean;
+}
+
+/** What keeps the notes on a song. */
+export interface NoteKeeper {
+	/** Called when what shows of them changed, but for what this page did itself. */
+	onChange: () => void;
+	/** Under which name the browser keeps something of them for every tab with the song: read() takes up what others did. */
+	readonly keptAs: string;
+	/** Whether it knows yet which there are. */
+	readonly isLoaded: boolean;
+	/** All of them, in the song's order. */
+	getAll(): readonly Note[];
+	find(id: string | undefined): Note | undefined;
+	/** Adds a note, or writes a changed one over what it was. */
+	put(note: Note): void;
+	remove(id: string): void;
+	read(): void;
+	/** What to say of where they are, if anything, and whether to heed it. */
+	describe(): { text: string; isWarning: boolean } | undefined;
 }
 
 /** What the browser keeps under a name, or undefined where it keeps nothing. */
@@ -37,11 +59,12 @@ export function keep(name: string, value: unknown) {
 	}
 }
 
-export class Notes {
-	/** Whether the browser keeps them. If not, they are gone once the page closes. */
-	areKept = true;
-	/** What the browser keeps them under. */
+export class Notes implements NoteKeeper {
+	onChange = () => {};
 	readonly keptAs: string;
+	readonly isLoaded = true;
+	/** Whether the browser keeps them. If not, they are gone once the page closes. */
+	private areKept = true;
 	private notes: Note[] = [];
 	/** What was changed here and the browser didn't keep, by the notes' IDs: a note, or nothing for a deleted one. */
 	private readonly unkept = new Map<string, Note | undefined>();
@@ -51,8 +74,7 @@ export class Notes {
 		this.read();
 	}
 
-	/** All of them, in the song's order. */
-	getAll(): readonly Note[] {
+	getAll() {
 		return this.notes;
 	}
 
@@ -60,7 +82,6 @@ export class Notes {
 		return this.notes.find((note) => note.id === id);
 	}
 
-	/** Adds a note, or writes a changed one over what it was. */
 	put(note: Note) {
 		this.change(note.id, note);
 	}
@@ -69,12 +90,17 @@ export class Notes {
 		this.change(id, undefined);
 	}
 
-	/** Reads them again, as another tab with the song may have changed them. */
 	read() {
 		const kept = readKept<unknown>(this.keptAs);
 		const notes = Array.isArray(kept) ? kept.filter(isNote) : [];
 		const others = notes.filter(({ id }) => !this.unkept.has(id));
 		this.notes = sort([...others, ...[...this.unkept.values()].filter((note) => note !== undefined)]);
+	}
+
+	describe() {
+		if (this.notes.length === 0) return undefined;
+		const where = this.areKept ? 'only in this browser' : 'gone once this page closes';
+		return { text: `Your notes are ${where}. Copy them to send them.`, isWarning: !this.areKept };
 	}
 
 	private change(id: string, note: Note | undefined) {
@@ -106,12 +132,17 @@ export function countNotes(count: number) {
 	return count === 1 ? '1 note' : `${count} notes`;
 }
 
+/** All of a note that shows: two with the same look alike. */
+export function getLook({ id, at, text, name, version, isOthers = false }: Note) {
+	return JSON.stringify([id, at, text, name, version, isOthers]);
+}
+
 /** Puts notes, or what is where they were, in the song's order. */
 export function sort<T extends Pick<Note, 'at' | 'made'>>(notes: T[]) {
 	return notes.sort((a, b) => a.at - b.at || a.made - b.made);
 }
 
-function isNote(value: unknown): value is Note {
+export function isNote(value: unknown): value is Note {
 	const note = value as Note | null;
 	return (
 		typeof note?.id === 'string' &&
