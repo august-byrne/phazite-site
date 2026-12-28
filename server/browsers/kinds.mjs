@@ -46,7 +46,12 @@ function inPage({ lowest, rise }) {
 		listener.smoothingTimeConstant = 0;
 		context.createMediaElementSource(sound).connect(listener).connect(context.destination);
 		context.resume();
-		sound.play().catch((error) => (window.trouble = String(error)));
+		play();
+	};
+	const play = () => sound.play().catch((error) => (window.trouble = String(error)));
+	window.playMuted = () => {
+		sound.muted = true;
+		play();
 	};
 
 	/** Where in the song the sound is that is heard now. Nothing, if none is. */
@@ -65,6 +70,7 @@ function inPage({ lowest, rise }) {
 	/** How far from where the player says it is the sound is that is heard, once it goes on after a jump: until then the
 	sound from before is still there, on some machines for more than a second. Nothing, if none is heard. */
 	async function compare() {
+		if (!context) return undefined;
 		const found = [];
 		for (let last, times = 0; found.length < 5 && times < 50; times += 1) {
 			const at = hear();
@@ -130,21 +136,28 @@ try {
 	console.log('wrong, how far the sound that is heard is from there, and how fast the time goes on.\n');
 	console.log(`| File | Says it has | ${places.map((place) => `To ${place} s`).join(' | ')} |`);
 	console.log(`|---|---|${places.map(() => '---|').join('')}`);
-	for (const name of Object.keys(kinds))
+	// A simulated iPhone plays nothing that can be heard, but it goes to a place all the same.
+	const starts = { '': () => browser.click('#play'), ' without sound': () => browser.run('window.playMuted()') };
+	const lines = Object.keys(kinds).flatMap((name) => Object.keys(starts).map((how) => ({ name, how })));
+	const played = new Set();
+	for (const { name, how } of lines) {
+		if (played.has(name)) continue;
 		try {
 			await browser.open(`${home}?${name}`);
 			await browser.waitFor("return document.querySelector('#sound').readyState > 0");
-			await browser.click('#play');
+			await starts[how]();
 			await browser.waitFor("return document.querySelector('#sound').currentTime > 0.3");
+			played.add(name);
 			const jumps = [];
 			for (const place of places)
 				jumps.push(await browser.runLater('window.jump(arguments[0]).then(arguments[1], arguments[1])', place));
 			const length = await browser.run("return document.querySelector('#sound').duration");
-			console.log(`| ${name} | ${length} s | ${jumps.join(' | ')} |`);
+			console.log(`| ${name}${how} | ${length} s | ${jumps.join(' | ')} |`);
 		} catch (error) {
 			const why = await browser.run('return window.trouble ?? document.querySelector("#sound").error?.message ?? ""');
-			console.log(`| ${name} | ${String(error)} ${why} |`);
+			console.log(`| ${name}${how} | ${String(error)} ${why} |`);
 		}
+	}
 } finally {
 	await browser?.quit();
 	server.close();

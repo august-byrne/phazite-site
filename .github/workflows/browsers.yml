@@ -33,7 +33,6 @@ jobs:
           - { browser: safari, os: macos-26 }
           - { browser: safari, os: macos-15 }
           - { browser: iphone, os: macos-26 }
-          - { browser: iphone, os: xcode-27 }
           - { browser: iphone-18, os: macos-15 }
           - { browser: firefox, os: ubuntu-24.04 }
     runs-on: ${{ matrix.os }}
