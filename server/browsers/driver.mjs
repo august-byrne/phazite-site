@@ -34,6 +34,8 @@ function startPhone(version = '') {
 	const [phone] = phones.sort((a, b) => b.numbers.localeCompare(a.numbers, 'en', { numeric: true }));
 	if (!phone) throw new Error(`Xcode has no iPhone with iOS ${version}.`);
 	execFileSync('xcrun', ['simctl', 'bootstatus', phone.udid, '-b'], { stdio: 'inherit' });
+	// The driver waits for Safari only for a while, and its first start on a new phone takes longer.
+	execFileSync('xcrun', ['simctl', 'launch', phone.udid, 'com.apple.mobilesafari'], { stdio: 'inherit' });
 	return {
 		driver: ['safaridriver', '-p'],
 		wants: {
@@ -67,23 +69,26 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 	}
 	const post = (address, body) => call('POST', session + address, body);
 
+	/** Tries again and again: a Mac that has just switched an iPhone on takes its time. */
+	async function insist(times, work) {
+		for (let tries = 1; ; tries += 1)
+			try {
+				return await work();
+			} catch (error) {
+				if (tries === times) throw error;
+				await pause(500);
+			}
+	}
+
 	async function quit() {
 		if (session) await call('DELETE', session).catch(() => {});
 		running.kill();
 	}
 
 	try {
-		// A Mac that has just switched an iPhone on takes its time.
-		for (let tries = 0; ; tries += 1) {
-			try {
-				await call('GET', '/status');
-				break;
-			} catch (error) {
-				if (tries === 100) throw error;
-				await pause(500);
-			}
-		}
-		const { sessionId, capabilities } = await call('POST', '/session', { capabilities: { alwaysMatch: wants } });
+		await insist(100, () => call('GET', '/status'));
+		const asked = { capabilities: { alwaysMatch: wants } };
+		const { sessionId, capabilities } = await insist(4, () => call('POST', '/session', asked));
 		session = `/session/${sessionId}`;
 		await post('/timeouts', { script: 120_000, pageLoad: 60_000 });
 		return {

@@ -82,7 +82,8 @@ function inPage({ lowest, rise }) {
 		const isDone = await Promise.race([arrived, wait(6000)]);
 		const took = Math.round(performance.now() - began);
 		const says = sound.currentTime - place;
-		await wait(300);
+		// Safari goes on for a while with what it had ready for this page to hear.
+		await wait(3000);
 		const heard = await compare();
 		const [from, now] = [sound.currentTime, performance.now()];
 		await wait(500);
