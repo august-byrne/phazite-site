@@ -39,7 +39,7 @@ Phazite makes a link in two steps, and may ask again whenever no answer came: a 
 
 | Address | What it does |
 |---|---|
-| `POST /api/v1/links` | Makes a link for a song (below). Answers 201 with `id`, `page` (the link to send), `ends` and `upload` (`method` and `url`: where its sound goes). |
+| `POST /api/v1/links` | Makes a link for a song (below). Answers 201 with `id`, `page` (the link to send), `ends` and `upload` (`method` and `url`: where its sound goes). Phazite takes both addresses only if they are this server's own: its key goes with the sound. |
 | `PUT <upload.url>` | Takes the song's sound, with its `Content-Length`. The link opens once that is done. It has to be here within an hour. |
 | `GET /api/v1/links` | The key's links: `most`, how many it may have at the same time, and `links`, the newest first, each with `id`, `page`, `title`, `version`, `bytes`, `made`, `ends`, `isReady` and `notes`. The last two are left out of a link that can't be asked right now. |
 | `GET /api/v1/links/<id>` | How it stands with one: `id`, `page`, `ends`, `isReady` (its sound is here) and `notes` (how many). |
