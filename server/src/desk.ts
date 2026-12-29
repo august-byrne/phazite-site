@@ -87,8 +87,8 @@ export class Desk extends DurableObject<Env> {
 		const network = await this.nameNetwork(address);
 		return this.ctx.storage.transactionSync((): Reason | undefined => {
 			if (this.sql.exec('SELECT 1 FROM links WHERE id = ?', id).toArray().length > 0) return undefined;
-			const own = this.add('SELECT count(*) AS links, total(bytes) AS bytes FROM links WHERE owner = ?', owner);
-			if (own.links >= limits.linksPerOwner || own.bytes + bytes > limits.bytesPerOwner) return 'too_many';
+			const own = this.add('SELECT count(*) AS links FROM links WHERE owner = ?', owner);
+			if (own.links >= limits.linksPerOwner) return 'too_many';
 			const today = this.getToday(network);
 			if (today.links >= limits.linksPerDay || today.bytes + bytes > limits.bytesPerDay) return 'too_much_today';
 			const all = this.getTotals();

@@ -157,11 +157,18 @@ async function putSound({ request, env, ctx, url, id }: Asked) {
 	return answerJSON(describe(url, { id, ends: sound.ends }));
 }
 
+/** Someone's links, with how each stands, and how many there may be. Every link is asked, so it counts like making one. */
 async function getLinks({ request, env, url }: Asked) {
 	const owner = await readKey(request);
-	await limit(env.READING, request);
-	const links = await getDesk(env).list(owner);
-	return answerJSON({ links: links.map((link) => ({ ...link, ...describe(url, link) })) });
+	await limit(env.MAKING, request);
+	const work = (await getDesk(env).list(owner)).map(async (link) => {
+		// One that can't answer now is there nonetheless.
+		const state = await getLinkNamed(env, link.id).getState(owner).catch(() => undefined);
+		// One that is over has its place until all of it is gone.
+		if (typeof state === 'string') return [];
+		return [{ ...link, ...describe(url, link), isReady: state?.isReady, notes: state?.notes }];
+	});
+	return answerJSON({ most: limits.linksPerOwner, links: (await Promise.all(work)).flat() });
 }
 
 async function getLink({ request, env, url, id }: Asked) {

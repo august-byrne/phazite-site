@@ -35,12 +35,13 @@ test('a song is shared, heard, listed and taken down', async () => {
 	assert.equal(sent.status, 200);
 	assert.deepEqual(await sent.json(), told);
 	assert.deepEqual(await state(), { ...told, isReady: true, notes: 0 });
-	const { links } = await (await ask('GET', '/api/v1/links')).json();
+	const { most, links } = await (await ask('GET', '/api/v1/links')).json();
 	const { title, version, sound } = song.body;
+	assert.equal(most, 25);
 	assert.equal(links.length, 1);
 	const { made, ...listed } = links[0];
 	assert.ok(made >= before && made <= Date.now());
-	assert.deepEqual(listed, { ...told, title, version: version.name, bytes: sound.bytes });
+	assert.deepEqual(listed, { ...told, title, version: version.name, bytes: sound.bytes, isReady: true, notes: 0 });
 
 	assert.equal((await stranger('GET', `/s/${link.id}`)).status, 200);
 	const heard = Buffer.from(await (await stranger('GET', `/s/${link.id}/song.m4a`)).arrayBuffer());
@@ -51,9 +52,29 @@ test('a song is shared, heard, listed and taken down', async () => {
 	assert.equal((await stranger('GET', `/s/${link.id}/song.m4a`)).status, 404);
 	assert.equal((await ask('GET', `/api/v1/links/${link.id}`)).status, 404);
 	assert.equal((await ask('DELETE', `/api/v1/links/${link.id}`)).status, 404);
-	assert.deepEqual(await (await ask('GET', '/api/v1/links')).json(), { links: [] });
+	assert.deepEqual(await (await ask('GET', '/api/v1/links')).json(), { most: 25, links: [] });
 	assert.deepEqual(await getTables(link.id), []);
 	assert.ok((await getFiles()).every((file) => !file.includes(link.id)));
+});
+
+test('the list says how each link stands, the newest first', async () => {
+	const ask = makePerson();
+	const heard = await share(ask);
+	for (const note of ['the-first', 'the-second']) {
+		const answer = await makePerson()('PUT', `/api/v1/links/${heard.id}/notes/${note}`, {
+			body: { at: 1, text: 'Louder', name: '' },
+		});
+		assert.equal(answer.status, 200);
+	}
+	const waiting = await make(ask, makeSong());
+	const { links } = await (await ask('GET', '/api/v1/links')).json();
+	assert.deepEqual(
+		links.map(({ id, isReady, notes }) => ({ id, isReady, notes })),
+		[
+			{ id: waiting.id, isReady: false, notes: 0 },
+			{ id: heard.id, isReady: true, notes: 2 },
+		]
+	);
 });
 
 test('a link is its owner’s alone', async () => {
@@ -73,7 +94,7 @@ test('a link is its owner’s alone', async () => {
 	}
 	assert.equal((await nobody('POST', '/api/v1/links', { body: makeSong().body })).status, 401);
 	assert.equal((await nobody('GET', '/api/v1/links')).status, 401);
-	assert.deepEqual(await (await other('GET', '/api/v1/links')).json(), { links: [] });
+	assert.deepEqual(await (await other('GET', '/api/v1/links')).json(), { most: 25, links: [] });
 	assert.equal((await nobody('GET', `/s/${link.id}`)).status, 200);
 });
 
@@ -116,7 +137,7 @@ test('a song that makes no sense gets no link, and takes no place', async () => 
 	await refuse({ title: 'x'.repeat(600_000) }, 413, 'too_big');
 	const text = await ask('POST', '/api/v1/links', { body: 'not JSON' });
 	assert.equal(text.status, 400);
-	assert.deepEqual(await (await ask('GET', '/api/v1/links')).json(), { links: [] });
+	assert.deepEqual(await (await ask('GET', '/api/v1/links')).json(), { most: 25, links: [] });
 });
 
 test('only the sound that was announced is taken, and nothing else stays', async () => {

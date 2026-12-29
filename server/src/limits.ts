@@ -23,9 +23,8 @@ export const limits = {
 	on Cloudflare's free plan: once those are full, nobody can write a note. */
 	links: 2400,
 	linkBytes: 2 * megabyte,
-	/** Links that one key has at the same time. */
-	linksPerOwner: 200,
-	bytesPerOwner: 2000 * megabyte,
+	/** Links that one person has at the same time, which is one key as long as there are no accounts. */
+	linksPerOwner: 25,
 	/** What comes from one network in a day, whatever keys it uses. */
 	linksPerDay: 60,
 	bytesPerDay: 500 * megabyte,

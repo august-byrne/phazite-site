@@ -41,7 +41,7 @@ Phazite makes a link in two steps, and may ask again whenever no answer came: a 
 |---|---|
 | `POST /api/v1/links` | Makes a link for a song (below). Answers 201 with `id`, `page` (the link to send), `ends` and `upload` (`method` and `url`: where its sound goes). |
 | `PUT <upload.url>` | Takes the song's sound, with its `Content-Length`. The link opens once that is done. It has to be here within an hour. |
-| `GET /api/v1/links` | The key's links, the newest first: `links`, each with `id`, `page`, `title`, `version`, `bytes`, `made` and `ends`. |
+| `GET /api/v1/links` | The key's links: `most`, how many it may have at the same time, and `links`, the newest first, each with `id`, `page`, `title`, `version`, `bytes`, `made`, `ends`, `isReady` and `notes`. The last two are left out of a link that can't be asked right now. |
 | `GET /api/v1/links/<id>` | How it stands with one: `id`, `page`, `ends`, `isReady` (its sound is here) and `notes` (how many). |
 | `DELETE /api/v1/links/<id>` | Takes it down, at once, with its sound and its notes. |
 | `GET /api/v1/links/<id>/notes` | Its notes, in the song's order: `notes`, each with `id`, `at`, `text`, `name`, `made` and `isMine`. Everyone may ask, also without a key. With the last answer's `ETag` in `If-None-Match`, the answer is 304 while nothing is new. |
@@ -80,7 +80,7 @@ The server reads each part and refuses what it doesn't expect. In the sound's fi
 | 403 | `not_yours` | The link or the note belongs to another key. |
 | 404 | `not_found` | There is no such link, or it has ended. |
 | 405 | `not_allowed` | The address takes other methods. |
-| 409 | `too_many` | There are as many as there may be: links of one key, or notes on a link. Or one of them takes as much room as it may. |
+| 409 | `too_many` | There are as many as there may be: links of one key at the same time, or notes on a link. Or a link's notes take as much room as they may. |
 | 411 | `no_length` | The sound came without its `Content-Length`. |
 | 413 | `too_big` | It is larger than the server takes. |
 | 422 | `not_the_sound`, `not_opus` | The file isn't the one that was announced, or isn't Opus. |
@@ -128,7 +128,7 @@ Do so before Phazite uses the server: links that people have sent keep the addre
 
 ## Looking after it
 
-**Settings.** How long a link lasts (`LINK_DAYS`), how long its sound may take to arrive (`UPLOAD_HOURS`), and how much all songs together may take, in GB (`STORE_GB`), are in `wrangler.jsonc`. A change of `LINK_DAYS` holds for new links only. A setting that is no number stops new songs until it is one.
+**Settings.** How long a link lasts (`LINK_DAYS`), how long its sound may take to arrive (`UPLOAD_HOURS`), and how much all songs together may take, in GB (`STORE_GB`), are in `wrangler.jsonc`. A change of `LINK_DAYS` holds for new links only. A setting that is no number stops new songs until it is one. How many links one person has at the same time, 25, is `linksPerOwner` in `src/limits.ts`, with all other limits. A person is a key there, which means one copy of Phazite, until people can sign in.
 
 **Taking no new songs.** In the project's **Settings > Variables and Secrets**, add the variable `UPLOADS` with the value `off`. Links that are there go on working. Deleting the variable takes songs again.
 

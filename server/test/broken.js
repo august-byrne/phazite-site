@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The server on a Cloudflare that fails, for faults.test.js and hangup.test.js. While there is a file "broken" in the
-// bucket, no link hears of its place, none deletes its sound, and each takes a second to say that its sound is here.
-// While there is one named "full", a link that ends finds its database full. For a request with the header
-// "X-Unreadable", the bucket reads nothing. The desk is always far away, and each link counts what its database reads.
+// bucket, no link hears of its place, none that can be heard says how it stands, none deletes its sound, and each takes a
+// second to say that its sound is here. While there is one named "full", a link that ends finds its database full. For a
+// request with the header "X-Unreadable", the bucket reads nothing. The desk is always far away, and each link counts
+// what its database reads.
 
 import server, { Desk as WholeDesk, Link as WholeLink } from '../src/index.ts';
 
@@ -56,6 +57,12 @@ export class Link extends WholeLink {
 	/** How many rows its database read since it was asked last. */
 	countRows() {
 		return this.cursors.splice(0).reduce((sum, { rowsRead }) => sum + rowsRead, 0);
+	}
+
+	async getState(owner) {
+		const state = super.getState(owner);
+		if (state.isReady && (await this.has('broken'))) throw new Error('The link is broken.');
+		return state;
 	}
 
 	async finishSound() {

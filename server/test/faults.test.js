@@ -95,6 +95,24 @@ test('a sound that can’t be deleted now is deleted later, and nobody hears it 
 	assert.deepEqual(await askDesk('SELECT id FROM links WHERE id = ?', link.id), []);
 });
 
+test('the list has a link that can’t say how it stands, and none that is over', async () => {
+	const ask = makePerson();
+	const [link, over] = [await share(ask), await share(ask)];
+	await env.SONGS.put('broken', '');
+	assert.equal((await ask('DELETE', `/api/v1/links/${over.id}`)).status, 503);
+	assert.equal((await askDesk('SELECT id FROM links WHERE id = ?', over.id)).length, 1);
+	const answer = await ask('GET', '/api/v1/links');
+	assert.equal(answer.status, 200);
+	const { links } = await answer.json();
+	assert.equal(links.length, 1);
+	const { made, bytes, ...listed } = links[0];
+	const { id, page, ends } = link;
+	assert.deepEqual(listed, { id, page, ends, title: 'House Groove', version: 'Second mix' });
+	await env.SONGS.delete('broken');
+	for (const { id } of [link, over]) await env.LINKS.getByName(id).end();
+	assert.deepEqual(await askDesk('SELECT id FROM links WHERE id IN (?, ?)', link.id, over.id), []);
+});
+
 test('a link whose database takes nothing more can still be taken down, with its sound and without', async () => {
 	const ask = makePerson();
 	const links = [await share(ask), await make(ask, makeSong())];

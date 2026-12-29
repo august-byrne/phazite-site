@@ -29,18 +29,17 @@ const book = (count, { owner = 'someone', bytes = 1000, ends = Date.now() + day 
 	);
 const unbook = (owner = 'someone') => askDesk('DELETE FROM links WHERE owner = ?', owner);
 
-test('one key has so many links, and so much in them, at a time', async () => {
+test('one key has 25 links at a time, however large they are', async () => {
 	const ask = makePerson();
 	const link = await share(ask);
 	const [{ owner }] = await askDesk('SELECT owner FROM links WHERE id = ?', link.id);
-	await book(199, { owner });
-	assert.equal(await tryToMake(ask), '409 too_many');
-	await ask('DELETE', `/api/v1/links/${link.id}`);
+	await book(23, { owner, bytes: 95_000_000 });
 	assert.equal(await tryToMake(ask), 'made');
-	await unbook(owner);
-	await book(1, { owner, bytes: 1_999_990_000 });
 	assert.equal(await tryToMake(ask), '409 too_many');
 	assert.equal(await tryToMake(makePerson()), 'made');
+	await ask('DELETE', `/api/v1/links/${link.id}`);
+	assert.equal(await tryToMake(ask), 'made');
+	assert.equal(await tryToMake(ask), '409 too_many');
 	await unbook(owner);
 });
 
@@ -99,6 +98,7 @@ test('a link that gets no place leaves nothing behind', async () => {
 
 test('a network that asks too often waits a minute, and no other does', async () => {
 	const [ask, other] = [makePerson(), makePerson()];
+	const link = await share(other);
 	const answers = await Promise.all(Array.from({ length: 25 }, () => ask('POST', '/api/v1/links', { body: 'x' })));
 	const late = answers.filter(({ status }) => status === 429);
 	assert.equal(late.length, 5);
@@ -108,8 +108,9 @@ test('a network that asks too often waits a minute, and no other does', async ()
 	assert.equal(page.status, 429);
 	assert.match(await page.text(), /Too many requests came from your network. Wait a minute, then try again./);
 	assert.equal(await tryToMake(other), 'made');
-	// Making links and hearing songs are counted apart.
-	assert.equal((await ask('GET', '/api/v1/links')).status, 200);
+	// The list asks each of someone's links, so it counts like making one. Hearing songs is counted apart.
+	assert.equal((await ask('GET', '/api/v1/links')).status, 429);
+	assert.equal((await ask('GET', `/s/${link.id}`)).status, 200);
 });
 
 test('a place taken twice, as after a lost answer, is one', async () => {
