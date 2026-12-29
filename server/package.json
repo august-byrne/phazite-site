@@ -1,0 +1,17 @@
+{
+  "name": "phazite-share",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "wrangler types && tsc && tsc -p tsconfig.page.json",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "wrangler": "4.177.0"
+  }
+}

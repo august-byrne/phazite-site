@@ -1,0 +1,89 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A page with a few words on it, in the listening page's look.
+import '@fontsource-variable/inter';
+import '../../src/styles/theme.css';
+import icon from '../../src/generated/logo.svg?url';
+import { site } from '../src/site';
+
+interface Props {
+	title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, viewport-fit=cover" />
+		<meta name="robots" content="noindex" />
+		<title>{title} | Phazite</title>
+		<link rel="icon" href={icon} type="image/svg+xml" />
+	</head>
+	<body>
+		<header>
+			<a href={site}><img src={icon} alt="" width="20" height="20" /> Phazite</a>
+		</header>
+		<main>
+			<h1>{title}</h1>
+			<slot />
+		</main>
+	</body>
+</html>
+
+<style is:global>
+	:root {
+		color-scheme: dark;
+		--edge: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+	}
+
+	*,
+	*::before,
+	*::after {
+		box-sizing: border-box;
+	}
+
+	body {
+		max-width: 40rem;
+		margin: 0 auto;
+		padding: env(safe-area-inset-top) var(--edge) 3rem;
+		background: var(--pz-background);
+		color: var(--pz-text);
+		font: 1rem/1.5 'Inter Variable', system-ui, sans-serif;
+		-webkit-text-size-adjust: 100%;
+	}
+
+	header a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		height: 3.75rem;
+		color: var(--pz-text);
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	h1 {
+		margin: 1.5rem 0 0.75rem;
+		color: var(--pz-text-bright);
+		font-size: 1.75rem;
+		letter-spacing: -0.02em;
+		line-height: 1.2;
+	}
+
+	p {
+		margin: 0 0 1rem;
+		overflow-wrap: anywhere;
+	}
+
+	main a {
+		color: var(--pz-link);
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--pz-focus);
+		outline-offset: 2px;
+	}
+</style>

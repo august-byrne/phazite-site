@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The pages people see: a link's song, to hear and to leave notes on, a form to report it, and what is there where a
+// link has ended. `npm run build` makes them (pages/), and here a song is written into its page as it is sent.
+
+import { answerPage } from './answers.ts';
+import type { ShownSong } from './link.ts';
+import type { Reason } from './refusal.ts';
+
+type Page = 'song' | 'report' | 'reported' | 'gone' | 'trouble';
+
+const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+/** What a page says of why something can't be done, where that isn't the server's fault. */
+const words: Partial<Record<Reason, string>> = {
+	too_often: 'Too many requests came from your network. Wait a minute, then try again.',
+	too_many: 'This song has many reports already, so yours wasn’t added.',
+	too_much_today: 'Too many reports came from your network today. Try again tomorrow.',
+	full: 'We can’t take more reports for now. Try again in a few days.',
+	bad_request: 'Your report has no text. Go back and write what is wrong.',
+	too_big: 'Your report is too long. Go back and shorten it.',
+};
+
+/** The listening page (src/listen/ListeningPage.astro) with a link's song. */
+export async function showSong(env: Env, id: string, { title, version, seconds, ends, rest }: ShownSong) {
+	// As the page's scripts read it (Song, src/listen/song.ts). The larger part is JSON already.
+	const facts = JSON.stringify({ id, notes: `/api/v1/links/${id}/notes`, title, version, seconds });
+	const data = `${facts.slice(0, -1)},${rest.slice(1)}`;
+	return fill(env, 'song', 200, (page) =>
+		page
+			.on('title', write(`${title} | Phazite`))
+			.on('meta[name="description"], meta[property="og:description"]', set({ content: `Hear ${title} and leave notes.` }))
+			.on('meta[property="og:title"]', set({ content: title }))
+			.on('#song', write(title))
+			.on('.version', write(`${version.name} · ${day.format(new Date(version.date))}`))
+			.on('#ends', write(day.format(ends)))
+			.on('#report', set({ href: `/s/${id}/report` }))
+			.on('audio', set({ src: `/s/${id}/song.m4a` }))
+			// A script's text ends at the first "</script", whatever it is in.
+			.on('#data', { element: (place) => void place.setInnerContent(data.replaceAll('<', '\\u003c'), { html: true }) })
+	);
+}
+
+export async function showReportForm(env: Env, id: string, title: string) {
+	return fill(env, 'report', 200, (page) =>
+		page
+			.on('#song', write(title))
+			.on('form', set({ action: `/s/${id}/report` }))
+			.on('#back', set({ href: `/s/${id}` }))
+	);
+}
+
+export async function showPage(env: Env, name: Page, status: number) {
+	return fill(env, name, status, (page) => page);
+}
+
+/** Says to whoever sees it why something can't be done. */
+export async function showTrouble(env: Env, reason: Reason, status: number) {
+	const why = words[reason];
+	return fill(env, 'trouble', status, (page) => (why ? page.on('#why', write(why)) : page));
+}
+
+async function fill(env: Env, name: Page, status: number, prepare: (page: HTMLRewriter) => HTMLRewriter) {
+	const page = await env.PAGES.fetch(`https://pages/${name}.html`);
+	if (!page.ok) throw new Error(`There is no page ${name}.`);
+	const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
+	// Only for what the page was built with: what is written into it here isn't gone through again.
+	const rewriter = prepare(new HTMLRewriter()).on('script, style', set({ nonce }));
+	return answerPage(rewriter.transform(page).body, nonce, status);
+}
+
+function write(text: string) {
+	return { element: (place: Element) => void place.setInnerContent(text) };
+}
+
+function set(attributes: Record<string, string>) {
+	return {
+		element(place: Element) {
+			// Quotes it escapes by itself.
+			for (const [name, value] of Object.entries(attributes)) place.setAttribute(name, value.replaceAll('&', '&amp;'));
+		},
+	};
+}

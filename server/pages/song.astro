@@ -1,0 +1,30 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The page a link opens. The server writes the link's song into it as it sends it (src/pages.ts): what stands here in its
+// place is never seen.
+import ListeningPage from '../../src/listen/ListeningPage.astro';
+import type { Song } from '../../src/listen/song';
+import icon from '../../src/generated/logo.svg?url';
+import { site } from '../src/site';
+
+const song: Song = {
+	id: '',
+	title: '',
+	version: { name: '', date: '2026-01-01' },
+	seconds: 1,
+	bars: [0, 1],
+	sections: [],
+	waveform: '',
+};
+---
+
+<ListeningPage song={song} sound="" home={site} icon={icon}>
+	<Fragment slot="head">
+		{/* For the picture that a chat shows of a link. */}
+		<meta property="og:title" content="" />
+		<meta property="og:description" content="" />
+		<meta property="og:image" content={`${site}social-preview.png`} />
+	</Fragment>
+	<p>Made with <a href={site}>Phazite</a>, a free and open-source DAW.</p>
+	<p>This link ends on <span id="ends"></span>. <a id="report" href="">Report this song</a></p>
+</ListeningPage>

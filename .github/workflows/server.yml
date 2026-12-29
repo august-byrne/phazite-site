@@ -1,0 +1,57 @@
+# Tests the sharing server (server/) at every push that changes it or the listening page it shows, on any branch, and by
+# hand (Actions > Server > Run workflow). Cloudflare puts online what reaches main, so read this first.
+# Actions are pinned to full commit hashes, as in the Phazite repository.
+name: Server
+
+on:
+  push:
+    paths:
+      - server/**
+      - scripts/astro.mjs
+      - src/components/**
+      - src/listen/**
+      - src/styles/**
+      - .node-version
+      - .npmrc
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - .github/workflows/server.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - run: npm ci
+
+      # As Cloudflare does, with Phazite's logo and icons from GitHub.
+      - run: npm run build
+
+      - run: npm run check
+
+      - run: npm test
+
+      - run: npx wrangler deploy --dry-run

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// How much the server takes, all in one place. How long a link lasts and how much all songs together may take are
+// settings, in wrangler.jsonc.
+
+const megabyte = 1_000_000;
+
+export const limits = {
+	/** What is said of a song, in bytes of JSON. */
+	songBytes: 512 * 1024,
+	/** A song's sound. Cloudflare takes 100 MB in one request: this is about 49 minutes at 256 kbit/s. */
+	soundBytes: 95 * megabyte,
+	/** More than Opus ever needs for a second. */
+	soundBytesPerSecond: 75_000,
+	seconds: 3 * 60 * 60,
+	title: 200,
+	name: 100,
+	bars: 10_000,
+	sections: 1000,
+	slicesPerBar: 64,
+	waveformBytes: 250_000,
+
+	/** Links in all, and how large the database of one may get. Together that is less than the 5 GB that all databases have
+	on Cloudflare's free plan: once those are full, nobody can write a note. */
+	links: 2400,
+	linkBytes: 2 * megabyte,
+	/** Links that one key has at the same time. */
+	linksPerOwner: 200,
+	bytesPerOwner: 2000 * megabyte,
+	/** What comes from one network in a day, whatever keys it uses. */
+	linksPerDay: 60,
+	bytesPerDay: 500 * megabyte,
+	reportsPerDay: 5,
+
+	notesPerLink: 500,
+	notesPerWriter: 200,
+	noteBytes: 16 * 1024,
+	noteText: 2000,
+	noteName: 60,
+
+	/** A letter takes up to nine in a form. */
+	reportBytes: 64 * 1024,
+	reportText: 4000,
+	reportFrom: 300,
+	reportsPerLink: 20,
+	reports: 5000,
+	reportDays: 90,
+} as const;

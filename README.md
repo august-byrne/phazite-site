@@ -18,7 +18,7 @@ The Phazite repository stays the one source of what the site shows about the app
 
 Then it reads `phazite-update.json` from Phazite's latest release (the file Phazite's own update check reads) for the Download page: the installer's address, size and SHA-256. While there is no release, the page says how to build Phazite.
 
-This repository holds the rest: the home, Download, About, Licenses and notices, and missing-page pages (`src/pages/`, `src/content/docs/about.mdx`, `src/content/docs/licenses.mdx`), the components they share (`src/components/`), the home page's motion (`src/scripts/home.ts`) and its pictures of the app (`src/pictures/`, below), the listening page (`src/pages/listen.astro` and `src/listen/`, below), the theme (`src/styles/theme.css`, from the app's `DesignTokens.h`), and the plug-in that turns the guide's relative links into the site's or GitHub's (`src/plugins/guide-links.mjs`).
+This repository holds the rest: the home, Download, About, Licenses and notices, and missing-page pages (`src/pages/`, `src/content/docs/about.mdx`, `src/content/docs/licenses.mdx`), the components they share (`src/components/`), the home page's motion (`src/scripts/home.ts`) and its pictures of the app (`src/pictures/`, below), the listening page (`src/listen/`, below) and the server that shows it for a link (`server/`, below), the theme (`src/styles/theme.css`, from the app's `DesignTokens.h`), and the plug-in that turns the guide's relative links into the site's or GitHub's (`src/plugins/guide-links.mjs`).
 
 ## The pictures of the app
 
@@ -35,9 +35,12 @@ Then look at the home page in both themes (`npm run dev`), move a step's `view` 
 
 ## The listening page
 
-`/listen/` is a page to hear one version of a song on and leave notes at exact times, as a friend would open it from a link. Its song is House Groove, one of those that come with Phazite. The notes are only in the listener's browser, and a button copies them, to send them. `/listen/#notes` is the page's other view: all the notes, for whoever made the song to go through. Nothing on the site leads to it yet, and it tells search engines not to list it.
+The listening page (`src/listen/ListeningPage.astro`, with its scripts and styles beside it) is where one version of a song is heard and notes are left at exact times. Its other view, `#notes`, has all the notes, for whoever made the song to go through. It is shown in two places:
 
-The song is two files in `src/listen/`: its sound, and what the page shows of it (its title, version, bars, sections and waveform: `song.ts` says what each is). To make them again, let a test of Phazite's write the song's mix, in its repository after a build of its tests:
+- `/listen/` on this site (`src/pages/listen.astro`) is a sample, with House Groove, one of the songs that come with Phazite. The notes are only in the listener's browser, and a button copies them, to send them. Nothing on the site leads to it yet, and it tells search engines not to list it.
+- The sharing server shows it for a link that Phazite made, and everyone with the link sees the notes.
+
+The sample's song is two files in `src/listen/`: its sound, and what the page shows of it (its title, version, bars, sections and waveform: `song.ts` says what each is). To make them again, let a test of Phazite's write the song's mix, in its repository after a build of its tests:
 
 ```sh
 PHAZITE_SONG_EXPORT=<an empty folder> PHAZITE_SONG=houseGroove build/linux-debug/phazite_tests_artefacts/Debug/phazite_tests --test-suite=song-export --no-skip
@@ -48,6 +51,10 @@ Then, here, with [ffmpeg](https://ffmpeg.org) on the PATH:
 ```sh
 node scripts/listen-song.mjs "<that folder>/House Groove - mix.wav"
 ```
+
+## The sharing server
+
+`server/` is what Phazite sends a song to for a link, with its own [README](server/README.md): what it keeps, what a program asks it for, and how it gets online. It runs on Cloudflare, not on GitHub Pages, and has packages, a build and tests of its own; the site's build and publishing leave it alone.
 
 ## Building it
 

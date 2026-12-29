@@ -1,0 +1,9 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// For what can't be done: the server writes why into it (src/pages.ts), unless it is its own fault, as here.
+import Plain from '../components/Plain.astro';
+---
+
+<Plain title="That didn’t work">
+	<p id="why">Something went wrong on our side. Wait a minute, then load the page again.</p>
+</Plain>

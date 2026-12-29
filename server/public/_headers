@@ -1,0 +1,5 @@
+# What the pages are drawn with. Its names change with what is in it, so that a browser never asks again.
+/a/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000

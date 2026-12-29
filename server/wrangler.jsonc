@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The sharing server as Cloudflare runs it: what it is made of, what it may reach and its settings. README.md says how
+// it gets there. The bucket and the databases make themselves the first time.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "phazite-share",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-17",
+	"workers_dev": true,
+	"preview_urls": false,
+	"send_metrics": false,
+
+	// How long a link lasts, how long its sound may take to arrive, and how much all songs together may take: a little less
+	// than the 10 GB that cost nothing.
+	"vars": { "LINK_DAYS": "30", "UPLOAD_HOURS": "1", "STORE_GB": "9.5" },
+	// Nor does it take away what is set by hand in the dashboard: UPLOADS, which is "off" to take no new songs.
+	"keep_vars": true,
+
+	// The pages, which `npm run build` makes. All but what they are drawn with goes through the server first.
+	"assets": {
+		"directory": "dist",
+		"binding": "PAGES",
+		"html_handling": "none",
+		"not_found_handling": "none",
+		"run_worker_first": ["/*", "!/a/*"]
+	},
+	// The songs' sound.
+	"r2_buckets": [{ "binding": "SONGS", "bucket_name": "phazite-songs" }],
+	// A small database for each link, and one for what all of them share.
+	"durable_objects": {
+		"bindings": [
+			{ "name": "LINKS", "class_name": "Link" },
+			{ "name": "DESK", "class_name": "Desk" }
+		]
+	},
+	"exports": {
+		"Link": { "type": "durable-object", "storage": "sqlite" },
+		"Desk": { "type": "durable-object", "storage": "sqlite" }
+	},
+	// How much one network may ask for in a minute.
+	"ratelimits": [
+		{ "name": "MAKING", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+		{ "name": "WRITING", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+		{ "name": "READING", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }
+	],
+	"triggers": { "crons": ["17 * * * *"] },
+
+	// Nothing is written down of who asked for what: a link's address is its key.
+	"observability": { "enabled": false }
+}
