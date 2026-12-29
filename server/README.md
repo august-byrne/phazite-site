@@ -107,14 +107,15 @@ npx wrangler dev    # the server at http://localhost:8787, with a bucket and dat
 Cloudflare builds the server from this repository and puts each commit that reaches `main` online by itself. Setting that up takes one time, in [Cloudflare's dashboard](https://dash.cloudflare.com/), by whoever owns the account:
 
 1. In [R2](https://dash.cloudflare.com/?to=/:account/r2/overview), go through the checkout. It wants a card or PayPal, and the first 10 GB cost nothing.
-2. In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), choose **Create application**, then **GitHub**, and let Cloudflare's app into this repository only.
-3. Name the project `phazite-share`, as `wrangler.jsonc` does. Set **Root directory** to `server` and **Build command** to `npm run build`, and leave the rest as it is.
-4. Choose **Save and Deploy**. The bucket and the databases make themselves.
-5. In the project's **Settings > Build > Branch control**, switch **Enable Preview Builds** off: other branches then build nothing.
+2. In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), choose **Change** next to **Your subdomain**, and a name that everyone may see: it is in every link until the server has an address of its own (below).
+3. There, choose **Create application**, then **GitHub**, and let Cloudflare's app into this repository only.
+4. Name the project `phazite-share`, as `wrangler.jsonc` does. Set **Root directory** to `server` and **Build command** to `npm run build`, and leave the rest as it is.
+5. Choose **Save and Deploy**. The bucket and the databases make themselves.
+6. In the project's **Settings > Build > Branch control**, switch **Enable Preview Builds** off: other branches then build nothing.
 
 The build needs Node.js 26, which `.node-version` asks for, here and at the top of the repository, as Cloudflare doesn't say in which of the two it looks. If a build takes another, add the variable `NODE_VERSION` with the value `26` under **Settings > Build > Build variables and secrets**.
 
-**An address of its own:** the server is first at `phazite-share.<the account's name>.workers.dev`. For its own, buy a domain at Cloudflare or move one there, and change `wrangler.jsonc`:
+**An address of its own:** the server is first at `phazite-share.<your subdomain>.workers.dev`. For its own, buy a domain at Cloudflare or move one there, and change `wrangler.jsonc`:
 
 ```jsonc
 "workers_dev": false,
