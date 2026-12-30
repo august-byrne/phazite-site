@@ -3,12 +3,13 @@
 // plays the song, goes to a bar, changes the mix and leaves a note. It is for what no other browser says: whether the song
 // goes on without another press once the mix is changed, which a phone may refuse, and whether nothing is heard then of how
 // that mix starts.
+// What fails says what happened on the page until then, and leaves a picture in the folder that PICTURES names, if one is.
 // Needs ffmpeg and the server's pages (`npm run build`). Usage: node browsers/page.mjs <safari, iphone, iphone-18, firefox
 // or webkit>
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -63,6 +64,21 @@ const look = `
 	const chosen = document.querySelector('#mixes :checked + .name').textContent;
 	return { chosen, at: document.querySelector('#sound').currentTime };`;
 
+/** Has the page keep what happens on it, the presses and what its player says: window.happened. */
+function keepWatch() {
+	window.happened = [];
+	const sound = document.querySelector('#sound');
+	const player = 'play playing pause waiting stalled suspend error seeking seeked loadstart loadedmetadata canplay ended';
+	for (const kind of ['touchstart', 'click', ...player.split(' ')])
+		document.addEventListener(kind, ({ target }) => {
+			const { paused, muted, readyState, currentTime } = sound;
+			const state = [paused ? 'paused' : 'plays', `ready ${readyState}`, `at ${currentTime.toFixed(2)} s`];
+			if (muted) state.push('muted');
+			const time = Math.round(performance.now());
+			window.happened.push(`${time} ms: ${kind} on ${target.id || target.localName} (${state.join(', ')})`);
+		}, true);
+}
+
 /** Has the page listen to what its player gives it, for the tone that the mixes start with: window.loudest is how loud that
 was at most, in dB, since it was last set. */
 function listen(done) {
@@ -104,27 +120,45 @@ test('a share link in a real browser', async (t) => {
 		slider.value = String(arguments[0]);
 		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
 	const choose = (mix) => browser.click(`#mixes label:nth-of-type(${3 - mix})`);
+	const open = async () => {
+		await browser.open(link.page);
+		await browser.run(`(${keepWatch})()`);
+		await browser.waitFor("return document.querySelector('#sound').readyState > 0");
+	};
+	const say = async (t) => {
+		for (const line of await browser.run('return window.happened.splice(0)')) t.diagnostic(line);
+		if (!process.env.PICTURES) return;
+		mkdirSync(process.env.PICTURES, { recursive: true });
+		await browser.photograph(path.join(process.env.PICTURES, `${process.argv[2]} ${t.name} ${Date.now()}.png`));
+	};
+	const part = (name, work) =>
+		t.test(name, async (t) => {
+			try {
+				await work(t);
+			} catch (error) {
+				await say(t);
+				throw error;
+			}
+		});
 
-	await browser.open(link.page);
-	await browser.waitFor("return document.querySelector('#sound').readyState > 0");
+	await open();
 
-	await t.test('a press plays it', async (t) => {
+	await part('a press plays it', async (t) => {
 		await browser.click('#play');
 		try {
 			await isPlaying(0.3);
 		} catch {
 			// A simulated iPhone plays nothing that can be heard. It keeps the rest of the rules for a song without sound too.
+			await say(t);
 			t.diagnostic('It plays nothing by a press. The rest is without sound.');
-			await browser.run("document.querySelector('#sound').muted = true;");
-			await browser.open(link.page);
-			await browser.waitFor("return document.querySelector('#sound').readyState > 0");
+			await open();
 			await browser.run("document.querySelector('#sound').muted = true;");
 			await browser.click('#play');
 			await isPlaying(0.3);
 		}
 	});
 
-	await t.test('it plays on in the other mix, from the same bar', async () => {
+	await part('it plays on in the other mix, from the same bar', async () => {
 		await goToBar(17);
 		await isPlaying(16 * lengths[1]);
 		const before = await browser.run(look);
@@ -138,7 +172,7 @@ test('a share link in a real browser', async (t) => {
 		assert.ok(now.at < from + passed + 0.2, `It is at ${now.at} s, ${passed} s after ${from} s.`);
 	});
 
-	await t.test('nothing is heard of how that starts', async (t) => {
+	await part('nothing is heard of how that starts', async (t) => {
 		const isListening = await browser.runLater(`(${listen}).apply(null, arguments)`, first);
 		if (!isListening) return t.skip('no sound gets out');
 		const change = async () => {
@@ -160,7 +194,7 @@ test('a share link in a real browser', async (t) => {
 		await browser.waitFor('return window.loudest > -40');
 	});
 
-	await t.test('a note is where the song is', async () => {
+	await part('a note is where the song is', async () => {
 		await goToBar(9);
 		await browser.click('#add');
 		await browser.type('#note-text', 'Louder here');

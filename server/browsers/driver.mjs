@@ -4,6 +4,7 @@
 // Safari's engine, to try these scripts with.
 
 import { execFileSync, spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 
 const browsers = {
@@ -37,6 +38,7 @@ function startPhone(version = '') {
 	// The driver waits for Safari only for a while, and its first start on a new phone takes longer.
 	execFileSync('xcrun', ['simctl', 'launch', phone.udid, 'com.apple.mobilesafari'], { stdio: 'inherit' });
 	return {
+		phone: phone.udid,
 		driver: ['safaridriver', '-p'],
 		wants: {
 			browserName: 'safari',
@@ -50,7 +52,7 @@ function startPhone(version = '') {
 /** Starts one of the browsers. Call `quit()` in the end, whatever happens. */
 export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 	const [, version] = /^iphone(?:-(\d+))?$/.exec(name) ?? [];
-	const { driver, wants } = name?.startsWith('iphone') ? startPhone(version) : (browsers[name] ?? {});
+	const { driver, wants, phone } = name?.startsWith('iphone') ? startPhone(version) : (browsers[name] ?? {});
 	if (!driver) throw new Error(`Name a browser: ${Object.keys(browsers).join(', ')}, or iphone.`);
 	const [program, flag] = driver;
 	const running = spawn(program, flag === '-p' ? [flag, String(port)] : [`${flag}=${port}`], { stdio: 'inherit' });
@@ -113,6 +115,11 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 					await pause(100);
 				}
 				throw new Error(`Waited in vain: ${script}`);
+			},
+			/** Keeps a picture (PNG) of the page, or of all that an iPhone shows: what lies on the page, too. */
+			async photograph(file) {
+				if (phone) execFileSync('xcrun', ['simctl', 'io', phone, 'screenshot', file], { stdio: 'ignore' });
+				else writeFileSync(file, Buffer.from(await call('GET', `${session}/screenshot`), 'base64'));
 			},
 			quit,
 		};
