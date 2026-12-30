@@ -16,6 +16,8 @@ const isTooOld =
 const reach = 0.05;
 /** How far a browser may set its time back once it knows how late the sound is heard, in seconds. */
 const setBack = 0.5;
+/** How long a song may stand still with its sound at hand, in milliseconds, before it is stopped and started: freeStuck(). */
+const patience = 1000;
 
 export class Player {
 	/** Called when the song may be elsewhere: with each frame while it plays. */
@@ -33,8 +35,9 @@ export class Player {
 	private next: number | undefined;
 	/** Where the song started, was sent or ran out of sound, until it plays on from there. */
 	private from: number | undefined;
-	/** Since when it has stood still there with its sound at hand: freeStuck(). */
+	/** Since when it has stood still there with its sound at hand, and how long it may, in milliseconds: freeStuck(). */
 	private waitsSince = 0;
+	private maxWait = patience;
 	/** How far it has played on from where it was last sent, in seconds: tellPlayed(). */
 	private playedTo = 0;
 	private frame = 0;
@@ -234,7 +237,8 @@ export class Player {
 
 	/**
 	 * Stops and starts a song that has stood still for a second though it says that it plays and has its sound: WebKitGTK
-	 * may leave it so after a jump.
+	 * may leave it so after a jump. Each time that this doesn't help it gets twice as long: headphones without a wire may
+	 * take more than a second to start, and begin anew with each stop.
 	 */
 	private freeStuck() {
 		const { from, mix } = this;
@@ -244,7 +248,8 @@ export class Player {
 		const { buffered } = sound;
 		const parts = Array.from({ length: buffered.length }, (_, i) => [buffered.start(i), buffered.end(i)] as const);
 		if (!parts.some(([start, end]) => start <= from && end >= enough)) this.waitsSince = performance.now();
-		if (performance.now() - this.waitsSince < 1000) return;
+		if (performance.now() - this.waitsSince < this.maxWait) return;
+		this.maxWait *= 2;
 		sound.pause();
 		this.start();
 	}
@@ -267,7 +272,11 @@ export class Player {
 
 		button.classList.toggle('playing', this.isPlaying);
 		// By its time: after a jump WebKit doesn't say that it plays on.
-		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > reach) this.from = undefined;
+		if (this.from !== undefined && Math.abs(sound.currentTime - this.from) > reach) {
+			this.from = undefined;
+			// What took longer to start may take as long the next time.
+			if (performance.now() - this.waitsSince < patience) this.maxWait = patience;
+		}
 		this.tellPlayed();
 		this.freeStuck();
 		button.classList.toggle('waiting', this.isPlaying && !this.isHeld && this.speed === 0);

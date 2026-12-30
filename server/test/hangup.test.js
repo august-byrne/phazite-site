@@ -13,21 +13,31 @@ const pause = (time) => new Promise((go) => setTimeout(go, time));
 const getFiles = async (link) => (await env.SONGS.list()).objects.filter(({ key }) => key.includes(link.id));
 const opens = async (link) => (await makePerson()('GET', `/s/${link.id}`)).status === 200;
 
+/** Asks for a link or a mix, and hangs up so many milliseconds later. */
+const hangUpAfter = async (time, key, path) => {
+	const socket = await beginToAsk(key, 'POST', new URL(path, url), Buffer.from(JSON.stringify(makeSong().body)));
+	await pause(time);
+	socket.resetAndDestroy();
+};
+const hangUpSoonerAndLater = (key, path) =>
+	Promise.all(Array.from({ length: 12 }, (_, time) => hangUpAfter(10 * time, key, path)));
+/** Until one was made: a busy computer may have got to none of those before. */
+const hangUpUntil = async (isMade, key, path) => {
+	for (let time = 200; !(await isMade()); time *= 2) {
+		assert.ok(time < 10_000, 'None was made.');
+		await hangUpAfter(time, key, path);
+		await pause(500);
+	}
+};
+
 test('a place that is taken for a link has its link, whenever whoever asks for it hangs up', async () => {
 	const key = makeKey();
 	const ask = makePerson({ key });
-	const body = Buffer.from(JSON.stringify(makeSong().body));
-	await Promise.all(
-		Array.from({ length: 12 }, async (_, time) => {
-			const socket = await beginToAsk(key, 'POST', new URL('/api/v1/links', url), body);
-			await pause(10 * time);
-			socket.resetAndDestroy();
-		})
-	);
+	const getLinks = async () => (await (await ask('GET', '/api/v1/links')).json()).links;
+	await hangUpSoonerAndLater(key, '/api/v1/links');
 	await pause(500);
-	const { links } = await (await ask('GET', '/api/v1/links')).json();
-	assert.ok(links.length > 0);
-	for (const { id } of links) assert.equal((await ask('GET', `/api/v1/links/${id}`)).status, 200);
+	await hangUpUntil(async () => (await getLinks()).length > 0, key, '/api/v1/links');
+	for (const { id } of await getLinks()) assert.equal((await ask('GET', `/api/v1/links/${id}`)).status, 200);
 });
 
 test('a new mix has its place whenever whoever asks for it hangs up, and no other has one', async () => {
@@ -36,14 +46,8 @@ test('a new mix has its place whenever whoever asks for it hangs up, and no othe
 	const song = makeSong();
 	const link = await make(ask, song);
 	await send(ask, link, song.file);
-	const body = Buffer.from(JSON.stringify(makeSong().body));
-	await Promise.all(
-		Array.from({ length: 12 }, async (_, time) => {
-			const socket = await beginToAsk(key, 'POST', new URL(`/api/v1/links/${link.id}/mixes`, url), body);
-			await pause(10 * time);
-			socket.resetAndDestroy();
-		})
-	);
+	const mixes = `/api/v1/links/${link.id}/mixes`;
+	await hangUpSoonerAndLater(key, mixes);
 	const getMixes = async () => (await (await ask('GET', `/api/v1/links/${link.id}`)).json()).mixes;
 	// While that goes on, the first is heard, and one at most waits for its sound.
 	for (let time = 0; time < 10; ++time) {
@@ -51,6 +55,7 @@ test('a new mix has its place whenever whoever asks for it hangs up, and no othe
 		assert.deepEqual(isReady, isReady.length === 1 ? [true] : [false, true]);
 		await pause(50);
 	}
+	await hangUpUntil(async () => (await getMixes()).length > 1, key, mixes);
 	// It comes after all of those.
 	const more = await make(ask, song, link);
 	assert.ok(more.mix > 2, `${more.mix}`);
