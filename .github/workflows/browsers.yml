@@ -52,6 +52,15 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; else sudo apt-get update -q; sudo apt-get install -yq ffmpeg; fi
 
+      - name: Give Firefox somewhere to play to
+        # The computer has no sound card, and what Firefox does without one is a matter of luck.
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -yq pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nowhere
+          pactl set-default-sink nowhere
+
       - name: Let Safari be driven
         if: runner.os == 'macOS'
         run: sudo safaridriver --enable

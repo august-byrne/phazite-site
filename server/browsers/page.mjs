@@ -18,7 +18,8 @@ import { describeSong, writeSong } from '../test/mp4.js';
 import { makeSong, startServer } from '../test/share.js';
 import { startBrowser } from './driver.mjs';
 
-const bars = 40;
+/** So many that the song is far from its end after a minute: a simulated iPhone can take that long over one press. */
+const bars = 200;
 /** The mixes, the newest last, by how long a bar of each is, in seconds. */
 const lengths = [2, 2.4];
 /** What a mix starts with, for a tenth of a second, and nothing else has: a tone of so many Hz. */
@@ -60,12 +61,13 @@ function makeMix(folder, name, barLength) {
 	});
 }
 
-/** Which mix is chosen, and where the song is in it, in seconds. */
+/** Which mix is chosen, where the song is in it and what the time is, both in seconds. */
 const look = `
 	const chosen = document.querySelector('#mixes :checked + .name').textContent;
-	return { chosen, at: document.querySelector('#sound').currentTime };`;
+	return { chosen, at: document.querySelector('#sound').currentTime, time: performance.now() / 1000 };`;
 
-/** Has the page keep what happens on it, the presses and what its player says: window.happened. */
+/** Has the page keep what happens on it, the presses and what its player says: window.happened; and where the song was as
+another mix was chosen last, and when: window.left. */
 function keepWatch() {
 	window.happened = [];
 	const sound = document.querySelector('#sound');
@@ -79,6 +81,10 @@ function keepWatch() {
 			const time = Math.round(performance.now());
 			window.happened.push(`${time} ms: ${kind} on ${target.id || target.localName} (${state.join(', ')})`);
 		}, true);
+	// Before the page hears of it.
+	document.addEventListener('change', () => {
+		window.left = { at: sound.currentTime, time: performance.now() / 1000 };
+	}, true);
 }
 
 /** Has the page listen to what its player gives it, for the tone that the mixes start with: window.loudest is how loud that
@@ -115,8 +121,8 @@ test('a share link in a real browser', async (t) => {
 	t.diagnostic(browser.title);
 
 	const isPlaying = (from) => browser.waitFor(`
-		const { paused, currentTime, currentSrc } = document.querySelector('#sound');
-		return !paused && currentTime > arguments[0] && currentTime < arguments[0] + 30;`, from);
+		const { paused, currentTime } = document.querySelector('#sound');
+		return !paused && currentTime > arguments[0];`, from);
 	const goToBar = (bar) => browser.run(`
 		const slider = document.querySelector('#place');
 		slider.value = String(arguments[0]);
@@ -154,14 +160,17 @@ test('a share link in a real browser', async (t) => {
 		await goToBar(17);
 		await isPlaying(16 * lengths[1]);
 		const before = await browser.run(look);
-		const began = performance.now();
 		await choose(1);
-		const from = (before.at / lengths[1]) * lengths[0];
+		const left = await browser.run('return window.left;');
+		const from = (left.at / lengths[1]) * lengths[0];
 		await isPlaying(from + 0.1);
 		const now = await browser.run(look);
-		const passed = (performance.now() - began) / 1000;
+		const passed = now.time - left.time;
 		assert.deepEqual([before.chosen, now.chosen], ['Second mix', 'First mix']);
-		assert.ok(now.at < from + passed + 0.2, `It is at ${now.at} s, ${passed} s after ${from} s.`);
+		// It stood still until it had the other mix's sound, and has gone on from there: not from where it was in the mix
+		// before, nor from the start.
+		const isThere = now.at < from + passed + 0.2 && now.at > from / 2 + passed;
+		assert.ok(isThere, `It is at ${now.at} s, ${passed} s after ${from} s.`);
 	});
 
 	await part('nothing is heard of how that starts', async (t) => {

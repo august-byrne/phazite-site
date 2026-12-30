@@ -19,7 +19,7 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 ## What it knows of people
 
 - **Of a mix:** its song's title, its version, bars, sections, waveform and sound, until it ends, is taken down or makes room for a newer one. Then all of it is deleted, or, if its sound never came, an hour later. Nothing of the project is ever sent.
-- **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, and whether the song's owner ticked it off. It goes with the link.
+- **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, and whether the song's owner ticked it off. It goes with the link. Phazite keeps what it read of a song's notes on its user's computer, so they stay there after that.
 - **Of a report:** the link's address, the song's title, what was written, and the sender's name and email if they gave them. It stays for 90 days, even if the song goes before.
 - **Of who made what:** the SHA-256 of a random key that Phazite or the browser made. There are no accounts and no cookies.
 - **Of a network:** how much it sent today, under a name that nobody can turn back into an address once the day is over.
