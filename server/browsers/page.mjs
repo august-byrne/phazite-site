@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { describeSong, writeSong } from '../test/mp4.js';
 import { makeSong, startServer } from '../test/share.js';
 import { startBrowser } from './driver.mjs';
@@ -64,12 +65,15 @@ const look = `
 	const chosen = document.querySelector('#mixes :checked + .name').textContent;
 	return { chosen, at: document.querySelector('#sound').currentTime };`;
 
-/** Has the page keep what happens on it, the presses and what its player says: window.happened. */
+/** Has the page keep what happens on it, the presses and what its player says: window.happened. And count the presses. */
 function keepWatch() {
 	window.happened = [];
+	window.presses = 0;
+	document.addEventListener('click', () => (window.presses += 1), true);
 	const sound = document.querySelector('#sound');
 	const player = 'play playing pause waiting stalled suspend error seeking seeked loadstart loadedmetadata canplay ended';
-	for (const kind of ['touchstart', 'click', ...player.split(' ')])
+	const fingers = 'touchstart touchend touchcancel click contextmenu selectstart';
+	for (const kind of `${fingers} ${player}`.split(' '))
 		document.addEventListener(kind, ({ target }) => {
 			const { paused, muted, readyState, currentTime } = sound;
 			const state = [paused ? 'paused' : 'plays', `ready ${readyState}`, `at ${currentTime.toFixed(2)} s`];
@@ -119,7 +123,20 @@ test('a share link in a real browser', async (t) => {
 		const slider = document.querySelector('#place');
 		slider.value = String(arguments[0]);
 		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
-	const choose = (mix) => browser.click(`#mixes label:nth-of-type(${3 - mix})`);
+	/** Presses something, again where that became something else: on a slow machine the finger of a simulated iPhone may
+	rest there for a while. */
+	const press = async (selector) => {
+		for (let tries = 0; tries < 5; tries += 1) {
+			await browser.run('window.presses = 0;');
+			await browser.click(selector);
+			for (let wait = 0; wait < 30; wait += 1) {
+				if (await browser.run('return window.presses')) return;
+				await pause(100);
+			}
+		}
+		throw new Error(`No press arrives at ${selector}.`);
+	};
+	const choose = (mix) => press(`#mixes label:nth-of-type(${3 - mix})`);
 	const open = async () => {
 		await browser.open(link.page);
 		await browser.run(`(${keepWatch})()`);
@@ -144,7 +161,7 @@ test('a share link in a real browser', async (t) => {
 	await open();
 
 	await part('a press plays it', async (t) => {
-		await browser.click('#play');
+		await press('#play');
 		try {
 			await isPlaying(0.3);
 		} catch {
@@ -153,7 +170,7 @@ test('a share link in a real browser', async (t) => {
 			t.diagnostic('It plays nothing by a press. The rest is without sound.');
 			await open();
 			await browser.run("document.querySelector('#sound').muted = true;");
-			await browser.click('#play');
+			await press('#play');
 			await isPlaying(0.3);
 		}
 	});
@@ -180,13 +197,13 @@ test('a share link in a real browser', async (t) => {
 			for (const mix of [2, 1, 2, 1]) {
 				await choose(mix);
 				// Safari goes on for a while with what it had ready for the page to hear.
-				await new Promise((done) => setTimeout(done, 2500));
+				await pause(2500);
 			}
 			return browser.run('return window.loudest;');
 		};
-		await browser.click('#play');
+		await press('#play');
 		if ((await change()) > -80) return t.skip('it hands on to the page what it only gets ready');
-		await browser.click('#play');
+		await press('#play');
 		const loudest = await change();
 		assert.ok(loudest < -80, `It is heard at ${loudest} dB.`);
 		// It is there to be heard, though.
@@ -196,9 +213,9 @@ test('a share link in a real browser', async (t) => {
 
 	await part('a note is where the song is', async () => {
 		await goToBar(9);
-		await browser.click('#add');
+		await press('#add');
 		await browser.type('#note-text', 'Louder here');
-		await browser.click('#writing [type=submit]');
+		await press('#writing [type=submit]');
 		await browser.waitFor("return document.querySelector('#count').textContent === '1'");
 		await browser.waitFor("return !Object.keys(localStorage).some((name) => name.startsWith('phazite-unsent-'))");
 		const { notes } = await (await maker('GET', `/api/v1/links/${link.id}/notes`)).json();

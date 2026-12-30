@@ -34,9 +34,12 @@ function startPhone(version = '') {
 	});
 	const [phone] = phones.sort((a, b) => b.numbers.localeCompare(a.numbers, 'en', { numeric: true }));
 	if (!phone) throw new Error(`Xcode has no iPhone with iOS ${version}.`);
-	execFileSync('xcrun', ['simctl', 'bootstatus', phone.udid, '-b'], { stdio: 'inherit' });
+	const ask = (...args) => execFileSync('xcrun', ['simctl', ...args], { stdio: 'inherit' });
+	ask('bootstatus', phone.udid, '-b');
+	// Or a new iPhone's Safari shows how it is used, in a bubble that lies on the page and takes the presses there.
+	ask('spawn', phone.udid, 'defaults', 'write', '-g', 'com.apple.TipKit.HideAllTips', '-bool', 'YES');
 	// The driver waits for Safari only for a while, and its first start on a new phone takes longer.
-	execFileSync('xcrun', ['simctl', 'launch', phone.udid, 'com.apple.mobilesafari'], { stdio: 'inherit' });
+	ask('launch', phone.udid, 'com.apple.mobilesafari');
 	return {
 		phone: phone.udid,
 		driver: ['safaridriver', '-p'],
