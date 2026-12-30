@@ -1,27 +1,26 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A page to hear one version of a song on and leave notes at exact times, as a friend opens it from a link. It has two
-// views: the song, with nothing in the way of adding a note, and, at #notes, all the notes, for whoever made the song to
-// go through. The sample (src/pages/listen.astro) has its song from the start; the sharing server writes a link's song into
-// its page as it sends it (server/src/pages.ts). What moves on it is listen.ts's.
+// A page to hear a song on and leave notes at exact times, as a friend opens it from a link. It has two views: the song,
+// with nothing in the way of adding a note, and, at #notes, all the notes, for whoever made the song to go through. Of a
+// song with several mixes the newest plays until another is chosen. The sample (src/pages/listen.astro) has its song from
+// the start; the sharing server writes a link's song into its page as it sends it (server/src/pages.ts). What moves on it
+// is listen.ts's.
 import '@fontsource-variable/inter';
 import '../styles/theme.css';
 import './listen.css';
 import LucideIcon from '../components/LucideIcon.astro';
-import type { Song } from './song';
+import { formatDay, type Song } from './song';
 import Timeline from './Timeline.astro';
 
 interface Props {
 	song: Song;
-	/** Where its sound is. */
-	sound: string;
 	/** Where Phazite's own site is, and Phazite's icon. */
 	home: string;
 	icon: string;
 }
 
-const { song, sound, home, icon } = Astro.props;
-const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(song.version.date));
+const { song, home, icon } = Astro.props;
+const { sound, version } = song.mixes[0];
 ---
 
 <!doctype html>
@@ -59,17 +58,19 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 			</nav>
 		</header>
 
-		<main>
+		<main class:list={{ several: song.mixes.length > 1 }}>
 			{/* Both views start here. */}
 			<div class="head" id="notes">
 				<div>
 					<h1 id="song">{song.title}</h1>
-					<p class="version">{song.version.name} · {date}</p>
+					<p class="version">{version.name} · {formatDay(version.date)}</p>
 				</div>
 				<button type="button" id="copy" class="pz-button" hidden>
 					<LucideIcon name="copy" />
 					<span>Copy notes</span>
 				</button>
+				{/* In the place of the version, once there are several: mixes.ts. */}
+				<div id="mixes" class="mixes" role="radiogroup" aria-label="Mix"></div>
 			</div>
 			<p id="how" class="hint in-song">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
 			<p id="kept" class="hint" role="status" hidden></p>
@@ -171,6 +172,7 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 				<span class="bar"></span>
 				<p class="text" dir="auto"></p>
 				<div class="foot">
+					<span class="tick"><LucideIcon name="check" /> Done</span>
 					<span class="name"></span>
 					<button type="button" class="link edit">Edit</button>
 					<button type="button" class="link delete">Delete</button>
@@ -202,6 +204,10 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: '
 
 		<template id="person">
 			<button type="button"><span class="name"></span> <span class="count"></span></button>
+		</template>
+
+		<template id="mix">
+			<label><input type="radio" name="mix" class="unseen" /><span class="name" dir="auto"></span> <span class="date"></span></label>
 		</template>
 
 		<template id="close">

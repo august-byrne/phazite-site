@@ -5,7 +5,8 @@
 
 import { describeWriter, getLook, sort, type Note } from './notes';
 import { clone, find, reducedMotion, setAttribute, setChildren } from './page';
-import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, type Section, type Song } from './song';
+import type { Player } from './player';
+import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, type Mix, type Section } from './song';
 
 /** The bars a note stays lit for once the song has come to it, where no other follows it sooner. */
 export const barsLit = 4;
@@ -23,27 +24,29 @@ export interface NoteActions {
 }
 
 /** Something to have back: the note that was deleted last, or what was written of one and cancelled. It is where that was. */
-export interface Offer extends Pick<Note, 'id' | 'at' | 'made' | 'name'> {
+export interface Offer extends Pick<Note, 'id' | 'place' | 'at' | 'made' | 'name'> {
 	kind: 'removed' | 'unsaved';
 	/** What happened to it. */
-	text: string;
+	readonly text: string;
 	haveBack: () => void;
 }
 
-/** A note as it shows, in the list or alone. */
-export function makeNote(note: Note, song: Song, actions: NoteActions) {
+/** A note as it shows while a mix plays, in the list or alone. */
+export function makeNote(note: Note, mix: Mix, actions: NoteActions) {
 	const element = clone('#note');
 	const at = formatExactTime(note.at);
-	const bar = getBarAt(song, note.at);
+	const bar = getBarAt(mix, note.at);
 	const time = find('.time', element);
 	time.textContent = at;
-	time.ariaLabel = `Play from ${at}, ${describeBar(song, bar)}`;
+	time.ariaLabel = `Play from ${at}, ${describeBar(mix, bar)}`;
 	time.addEventListener('click', () => actions.hear(note));
 	// So that the space bar goes on playing and stopping the song.
 	time.addEventListener('mousedown', (event) => event.preventDefault());
 	find('.bar', element).textContent = `Bar ${bar}`;
 	find('.text', element).textContent = note.text;
-	find('.name', element).textContent = describeWriter(note, song);
+	find('.name', element).textContent = describeWriter(note, mix);
+	if (note.isDone) element.classList.add('done');
+	else find('.tick', element).remove();
 	const edit = find('.edit', element);
 	const remove = find('.delete', element);
 	if (note.isOthers) {
@@ -78,6 +81,8 @@ export class NoteList {
 
 	private notes: readonly Note[] = [];
 	private offers: readonly Offer[] = [];
+	/** The mix that the rows are for: the one that plays, since the last show(). */
+	private mix: Mix;
 	/** The rows there are, by their IDs, each with what it shows, and the parts they are in. */
 	private rows = new Map<string, { shows: string | Offer; element: HTMLElement }>();
 	private parts = new Map<Section | undefined, HTMLElement>();
@@ -94,9 +99,10 @@ export class NoteList {
 	private scrolledAt = -restTime;
 
 	constructor(
-		private readonly song: Song,
+		private readonly player: Player,
 		private readonly actions: NoteActions
 	) {
+		this.mix = player.mix;
 		for (const [button, by] of [[this.previous, -1], [this.next, 1]] as const) {
 			button.addEventListener('mousedown', (event) => event.preventDefault());
 			button.addEventListener('click', () => {
@@ -129,6 +135,7 @@ export class NoteList {
 	show(notes: readonly Note[], offers: readonly Offer[]) {
 		this.notes = notes;
 		this.offers = offers;
+		if (this.mix !== this.player.mix) this.takeMix();
 		const names = [...new Set(notes.map(({ name }) => name))];
 		if (this.name !== undefined && !names.includes(this.name)) this.name = undefined;
 		this.people.hidden = names.length < 2;
@@ -219,9 +226,17 @@ export class NoteList {
 		return button;
 	}
 
+	/** Has all rows be made anew, for the mix that plays now: other times and bars, other sections, and other versions named. */
+	private takeMix() {
+		this.mix = this.player.mix;
+		this.rows = new Map();
+		this.parts = new Map();
+		this.seconds = this.player.seconds;
+	}
+
 	/** Puts the rows there. Those that look as before are left alone, whatever their reader does with them just then. */
 	private fill() {
-		const { name, song } = this;
+		const { mix, name } = this;
 		const offers = this.offers.filter((offer) => name === undefined || offer.name === name);
 		const before = { rows: this.rows, parts: this.parts };
 		this.rows = new Map();
@@ -232,7 +247,7 @@ export class NoteList {
 			const old = before.rows.get(id);
 			const row = old?.shows === shows ? old : { shows, element: this.makeRow(item) };
 			this.rows.set(id, row);
-			const section = getSectionAt(song, getBarAt(song, item.at));
+			const section = getSectionAt(mix, getBarAt(mix, item.at));
 			inPart.set(section, [...(inPart.get(section) ?? []), row.element]);
 		}
 		this.parts = new Map([...inPart.keys()].map((section) => [section, before.parts.get(section) ?? makePart(section)]));
@@ -244,8 +259,8 @@ export class NoteList {
 	}
 
 	private makeRow(item: Note | Offer) {
-		const { actions, song } = this;
-		const element = 'kind' in item ? makeOffer(item, actions) : makeNote(item, song, actions);
+		const { actions, mix } = this;
+		const element = 'kind' in item ? makeOffer(item, actions) : makeNote(item, mix, actions);
 		element.id = getRowID(item);
 		const row = document.createElement('li');
 		row.append(element);
@@ -268,9 +283,9 @@ export class NoteList {
 
 	/** The note the song is at or passed last. Of some at the same moment, the one that is open, or else the last. */
 	private getHere() {
-		const { shown, song, seconds } = this;
-		// One on a longer version of the song may be past the end of this one.
-		const getTime = ({ at }: Note) => clampTime(song, at);
+		const { mix, seconds, shown } = this;
+		// One at the song's very end is where the last can be heard.
+		const getTime = ({ at }: Note) => clampTime(mix, at);
 		const last = shown.findLast((note) => getTime(note) <= seconds);
 		return last && (shown.find((note) => note.id === this.open && getTime(note) === getTime(last)) ?? last);
 	}
@@ -283,7 +298,7 @@ export class NoteList {
 
 	/** How many bars the song has gone on from a note. */
 	private countBarsFrom(note: Note) {
-		return getBarAt(this.song, this.seconds) - getBarAt(this.song, note.at);
+		return getBarAt(this.mix, this.seconds) - getBarAt(this.mix, note.at);
 	}
 
 	/**

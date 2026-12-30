@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Opens a share link with two mixes in a real browser, from the server as Cloudflare runs it, and does what a listener does:
+// plays the song, goes to a bar, changes the mix and leaves a note. It is for what no other browser says: whether the song
+// goes on without another press once the mix is changed, which a phone may refuse, and whether nothing is heard then of how
+// that mix starts.
+// Needs ffmpeg and the server's pages (`npm run build`). Usage: node browsers/page.mjs <safari, iphone, iphone-18, firefox
+// or webkit>
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { makeSong, startServer } from '../test/share.js';
+import { startBrowser } from './driver.mjs';
+
+const bars = 40;
+/** The mixes, the newest last, by how long a bar of each is, in seconds. */
+const lengths = [2, 2.4];
+/** What a mix starts with, for a tenth of a second, and nothing else has: a tone of so many Hz. */
+const first = 5000;
+
+function makeMix(folder, name, barLength) {
+	const file = path.join(folder, 'mix.m4a');
+	const seconds = bars * barLength;
+	const tone = `if(lt(t,0.1),0.5*sin(2*PI*${first}*t),0.2*sin(2*PI*330*t))`;
+	const source = ['-f', 'lavfi', '-i', `aevalsrc='${tone}|${tone}':s=48000:d=${seconds}`];
+	const sound = ['-c:a', 'libopus', '-b:a', '256k', '-movflags', '+faststart', '-f', 'mp4', file];
+	execFileSync('ffmpeg', ['-v', 'error', '-y', ...source, ...sound], { stdio: 'inherit' });
+	return makeSong({
+		seconds,
+		mix: name,
+		file: readFileSync(file),
+		bars: Array.from({ length: bars + 1 }, (_, bar) => bar * barLength),
+		waveform: Buffer.alloc(bars * 8, 100).toString('base64'),
+	});
+}
+
+/** Which mix is chosen, and where the song is in it, in seconds. */
+const look = `
+	const chosen = document.querySelector('#mixes :checked + .name').textContent;
+	return { chosen, at: document.querySelector('#sound').currentTime };`;
+
+/** Has the page listen to what its player gives it, for the tone that the mixes start with: window.loudest is how loud that
+was at most, in dB, since it was last set. */
+function listen(done) {
+	const context = new AudioContext();
+	const listener = context.createAnalyser();
+	listener.fftSize = 2048;
+	listener.smoothingTimeConstant = 0;
+	const levels = new Float32Array(listener.frequencyBinCount);
+	const place = Math.round((arguments[0] * listener.fftSize) / context.sampleRate);
+	// Not where no sound gets out: the player would stand still.
+	setTimeout(() => {
+		if (context.state !== 'running') return arguments[1](false);
+		context.createMediaElementSource(document.querySelector('#sound')).connect(listener).connect(context.destination);
+		window.loudest = -Infinity;
+		setInterval(() => {
+			listener.getFloatFrequencyData(levels);
+			window.loudest = Math.max(window.loudest, levels[place]);
+		}, 10);
+		return arguments[1](true);
+	}, 500);
+}
+
+test('a share link in a real browser', async (t) => {
+	const folder = mkdtempSync(path.join(os.tmpdir(), 'page-'));
+	t.after(() => rmSync(folder, { recursive: true }));
+	const server = await startServer();
+	const maker = server.makePerson();
+	const link = await server.share(maker, makeMix(folder, 'First mix', lengths[0]));
+	await server.share(maker, makeMix(folder, 'Second mix', lengths[1]), link);
+	const browser = await startBrowser(process.argv[2]);
+	t.after(() => browser.quit());
+	t.diagnostic(browser.title);
+
+	const isPlaying = (from) => browser.waitFor(`
+		const { paused, currentTime, currentSrc } = document.querySelector('#sound');
+		return !paused && currentTime > arguments[0] && currentTime < arguments[0] + 30;`, from);
+	const goToBar = (bar) => browser.run(`
+		const slider = document.querySelector('#place');
+		slider.value = String(arguments[0]);
+		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
+	const choose = (mix) => browser.click(`#mixes label:nth-of-type(${3 - mix})`);
+
+	await browser.open(link.page);
+	await browser.waitFor("return document.querySelector('#sound').readyState > 0");
+
+	await t.test('a press plays it', async (t) => {
+		await browser.click('#play');
+		try {
+			await isPlaying(0.3);
+		} catch {
+			// A simulated iPhone plays nothing that can be heard. It keeps the rest of the rules for a song without sound too.
+			t.diagnostic('It plays nothing by a press. The rest is without sound.');
+			await browser.run("document.querySelector('#sound').muted = true;");
+			await browser.open(link.page);
+			await browser.waitFor("return document.querySelector('#sound').readyState > 0");
+			await browser.run("document.querySelector('#sound').muted = true;");
+			await browser.click('#play');
+			await isPlaying(0.3);
+		}
+	});
+
+	await t.test('it plays on in the other mix, from the same bar', async () => {
+		await goToBar(17);
+		await isPlaying(16 * lengths[1]);
+		const before = await browser.run(look);
+		const began = performance.now();
+		await choose(1);
+		const from = (before.at / lengths[1]) * lengths[0];
+		await isPlaying(from + 0.1);
+		const now = await browser.run(look);
+		const passed = (performance.now() - began) / 1000;
+		assert.deepEqual([before.chosen, now.chosen], ['Second mix', 'First mix']);
+		assert.ok(now.at < from + passed + 0.2, `It is at ${now.at} s, ${passed} s after ${from} s.`);
+	});
+
+	await t.test('nothing is heard of how that starts', async (t) => {
+		const isListening = await browser.runLater(`(${listen}).apply(null, arguments)`, first);
+		if (!isListening) return t.skip('no sound gets out');
+		const change = async () => {
+			await browser.run('window.loudest = -Infinity;');
+			for (const mix of [2, 1, 2, 1]) {
+				await choose(mix);
+				// Safari goes on for a while with what it had ready for the page to hear.
+				await new Promise((done) => setTimeout(done, 2500));
+			}
+			return browser.run('return window.loudest;');
+		};
+		await browser.click('#play');
+		if ((await change()) > -80) return t.skip('it hands on to the page what it only gets ready');
+		await browser.click('#play');
+		const loudest = await change();
+		assert.ok(loudest < -80, `It is heard at ${loudest} dB.`);
+		// It is there to be heard, though.
+		await goToBar(1);
+		await browser.waitFor('return window.loudest > -40');
+	});
+
+	await t.test('a note is where the song is', async () => {
+		await goToBar(9);
+		await browser.click('#add');
+		await browser.type('#note-text', 'Louder here');
+		await browser.click('#writing [type=submit]');
+		await browser.waitFor("return document.querySelector('#count').textContent === '1'");
+		await browser.waitFor("return !Object.keys(localStorage).some((name) => name.startsWith('phazite-unsent-'))");
+		const { notes } = await (await maker('GET', `/api/v1/links/${link.id}/notes`)).json();
+		assert.equal(notes.length, 1);
+		assert.equal(notes[0].text, 'Louder here');
+		assert.equal(notes[0].version, 'First mix');
+		assert.ok(Math.abs(notes[0].bar - 9) < 0.5, `It is at bar ${notes[0].bar}.`);
+	});
+});

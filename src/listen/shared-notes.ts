@@ -3,16 +3,23 @@
 // What a listener writes, changes or deletes stays in their browser until the server has it, so that neither a lost
 // connection nor a page closed too soon loses any of it.
 
-import { getLook, isNote, keep, readKept, sort, type Note, type NoteKeeper } from './notes';
-import type { Song } from './song';
+import { findMoment, getLook, hasWords, isPlace, keep, makePlace, readKept, sort } from './notes';
+import type { Note, NoteKeeper, Place } from './notes';
+import type { Mix, Song } from './song';
+
+/** A note, wherever it is in the mix that plays. */
+type Written = Omit<Note, 'at'>;
 
 /** What the server doesn't know yet of a note: how it is now, or, if it was deleted, nothing. */
 interface Change {
-	note?: Note;
+	note?: Written;
 }
 
-/** A note as the server sends it. */
-type SentNote = Omit<Note, 'version' | 'isOthers'> & { isMine: boolean };
+/** What the server answers: the notes, and which mixes the song has. */
+interface Answer {
+	notes: (Omit<Written, 'place' | 'isOthers'> & Place & { isMine: boolean })[];
+	mixes: Pick<Mix, 'number'>[];
+}
 
 /** What the server answers where a link has no room for more. */
 const noRoom = 409;
@@ -27,14 +34,18 @@ const longestWait = 60_000;
 
 export class SharedNotes implements NoteKeeper {
 	onChange = () => {};
+	onSong = (_song: Song) => {};
 	readonly keptAs: string;
 	/** Whether the server has said which there are. */
 	isLoaded = false;
 
 	private notes: readonly Note[] = [];
 	/** What the server has, by the notes' IDs, and by its own word which state of them that is. */
-	private known = new Map<string, Note>();
+	private known = new Map<string, Written>();
 	private tag = '';
+	/** The song's mixes, by their numbers: those the page has, and those there are by the server's last word. */
+	private had: readonly number[];
+	private there: readonly number[];
 	/** What was changed and it doesn't know yet, the oldest first, and whether the browser keeps that for every tab. */
 	private changes = new Map<string, Change>();
 	private areKept = true;
@@ -57,12 +68,15 @@ export class SharedNotes implements NoteKeeper {
 	private usedAt = performance.now();
 
 	constructor(
-		private readonly song: Pick<Song, 'id' | 'version'>,
-		/** Where the server has them. */
+		song: Song,
+		/** The one that plays. */
+		private mix: Mix,
+		/** Where the server has the song. */
 		private readonly address: string
 	) {
 		this.keptAs = `phazite-unsent-${song.id}`;
 		this.keyName = `phazite-key-${song.id}`;
+		this.had = this.there = listNumbers(song.mixes);
 		this.readChanges();
 		this.arrange();
 
@@ -80,12 +94,26 @@ export class SharedNotes implements NoteKeeper {
 		return this.notes.find((note) => note.id === id);
 	}
 
-	put(note: Note) {
+	put({ at, ...note }: Note) {
+		const before = this.known.get(note.id)?.place;
+		const isKept = before?.mix === note.place.mix && before.at === note.place.at;
+		// The server has one that is new about a mix that is gone at the same time in the newest, which may be another bar.
+		if (!isKept && !this.had.includes(note.place.mix))
+			note.place = makePlace(this.mix, findMoment(this.mix, note.place));
 		this.change(note.id, { note });
 	}
 
 	remove(id: string) {
 		this.change(id, {});
+	}
+
+	takeMix(mix: Mix) {
+		this.mix = mix;
+		this.arrange();
+	}
+
+	look() {
+		this.ask();
 	}
 
 	/** Takes up what another tab did: it changed a note, or the server has what it had changed. */
@@ -150,7 +178,7 @@ export class SharedNotes implements NoteKeeper {
 		return JSON.stringify(this.changes.get(id)) === JSON.stringify(change);
 	}
 
-	private settle(id: string, note: Note | undefined) {
+	private settle(id: string, note: Written | undefined) {
 		if (note) this.known.set(id, note);
 		else this.known.delete(id);
 	}
@@ -158,7 +186,8 @@ export class SharedNotes implements NoteKeeper {
 	/** Puts together what shows: what the server has, but for what was changed since. */
 	private arrange() {
 		const others = [...this.known.values()].filter(({ id }) => !this.changes.has(id));
-		this.notes = sort([...others, ...[...this.changes.values()].flatMap(({ note }) => note ?? [])]);
+		const all = [...others, ...[...this.changes.values()].flatMap(({ note }) => note ?? [])];
+		this.notes = sort(all.map((note) => ({ ...note, at: findMoment(this.mix, note.place) })));
 	}
 
 	//==============================================================================
@@ -176,6 +205,7 @@ export class SharedNotes implements NoteKeeper {
 				// Everyone's notes come also where one's own don't get there.
 				const failure = await this.sendAll().catch((error: Error) => error);
 				await this.receive();
+				await this.receiveSong();
 				if (failure) throw failure;
 			} while (this.getNext());
 			this.fails = 0;
@@ -202,9 +232,10 @@ export class SharedNotes implements NoteKeeper {
 	private async send(id: string, change: Change) {
 		const { note } = change;
 		this.key ??= this.readKey() ?? this.makeKey();
-		const body = note && JSON.stringify({ at: note.at, text: note.text, name: note.name });
+		const { place, text, name } = note ?? {};
+		const body = note && JSON.stringify({ mix: place?.mix, at: place?.at, text, name });
 		// It goes on its way even if the page closes.
-		const { status } = await this.request(`/${id}`, { method: note ? 'PUT' : 'DELETE', body, keepalive: true });
+		const { status } = await this.request(`/notes/${id}`, { method: note ? 'PUT' : 'DELETE', body, keepalive: true });
 		if (status < 300) this.finish(id, change);
 		else if (this.isStill(id, change)) this.refused.set(id, status);
 	}
@@ -213,18 +244,34 @@ export class SharedNotes implements NoteKeeper {
 		if (this.hasEnded) return;
 		this.key ??= this.readKey();
 		const { told } = this;
-		const { status, tag, body } = await this.request('', { headers: { 'If-None-Match': this.tag } });
+		const { status, tag, body } = await this.request('/notes', { headers: { 'If-None-Match': this.tag } });
 		// What was on its way as another tab told of a change may be older than that.
 		if (told !== this.told) return this.receive();
 		if (status === 304 || status === 404) return;
 		if (status !== 200) throw new Error(`The server answered ${status}.`);
-		const { notes } = body as { notes: SentNote[] };
-		const version = this.song.version.name;
-		this.known = new Map(notes.map(({ isMine, ...note }) => [note.id, { ...note, version, isOthers: !isMine }]));
+		const { notes, mixes } = body as Answer;
+		this.known = new Map(
+			notes.map(({ mix, version, at, bar, isMine, ...note }) => {
+				const place = { mix, version, at, bar };
+				return [note.id, { ...note, place, isOthers: !isMine }];
+			})
+		);
+		this.there = listNumbers(mixes);
 		this.tag = tag;
 		this.isLoaded = true;
 		// There may be room now for what it wouldn't take.
 		this.refused.clear();
+	}
+
+	/** Asks for the song, if it has other mixes than the page. */
+	private async receiveSong() {
+		if (this.hasEnded || this.there.join() === this.had.join()) return;
+		const { status, body } = await this.request('/song', {});
+		if (status === 404) return;
+		if (status !== 200) throw new Error(`The server answered ${status}.`);
+		const song = body as Song;
+		this.had = listNumbers(song.mixes);
+		this.onSong(song);
 	}
 
 	/** Asks the server. No answer of its own is an error, and so is one that a later try may not get. */
@@ -282,5 +329,9 @@ async function readAnswer(response: Response) {
 }
 
 function isChange(change: Change | null): change is Change {
-	return change !== null && (change.note === undefined || isNote(change.note));
+	return change !== null && (change.note === undefined || (hasWords(change.note) && isPlace(change.note.place)));
+}
+
+function listNumbers(mixes: readonly Pick<Mix, 'number'>[]) {
+	return mixes.map(({ number }) => number);
 }

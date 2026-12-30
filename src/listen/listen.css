@@ -125,7 +125,8 @@ header {
 	color: var(--pz-text-bright);
 }
 
-.views {
+.views,
+.mixes {
 	display: flex;
 	gap: 0.125rem;
 	padding: 0.125rem;
@@ -134,7 +135,8 @@ header {
 	background: var(--pz-surface);
 }
 
-.views a {
+.views a,
+.mixes label {
 	display: flex;
 	align-items: center;
 	gap: 0.375rem;
@@ -146,12 +148,14 @@ header {
 	text-decoration: none;
 }
 
-.views a:hover {
+.views a:hover,
+.mixes label:hover {
 	color: var(--pz-text-bright);
 }
 
 .views [aria-current='true'],
-.people [aria-pressed='true'] {
+.people [aria-pressed='true'],
+.mixes label:has(:checked) {
 	background: var(--selected);
 	color: var(--pz-text-bright);
 }
@@ -160,28 +164,35 @@ header {
 	display: none;
 }
 
-.count {
+.count,
+.date {
 	font-weight: 400;
 	font-variant-numeric: tabular-nums;
 	opacity: 0.8;
 }
 
 main {
+	/* About how much the title and what is under it take. */
+	--head: 6.5rem;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
 }
 
+.several {
+	--head: 8.5rem;
+}
+
+/* The title, with what copies the notes beside it, and under them the switch between the song's mixes. */
 .head {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
 	margin-top: 0.75rem;
 }
 
-.head > div {
-	min-width: 0;
+#copy {
+	margin-inline-start: 1rem;
 }
 
 h1 {
@@ -198,6 +209,65 @@ h1 {
 	margin: 0.375rem 0 0;
 	color: var(--pz-text-muted);
 	overflow-wrap: anywhere;
+}
+
+/* The mixes are in the place of the version once there are several. */
+.several .version,
+main:not(.several) .mixes {
+	display: none;
+}
+
+.mixes {
+	/* Short names are there as a whole, and long ones share what is left. */
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, max-content);
+	grid-column: 1 / -1;
+	justify-self: start;
+	max-width: 100%;
+	/* Their one row's, which mixes.ts makes. */
+	min-height: calc(3rem + 2px);
+	margin-top: 0.75rem;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.mixes:empty {
+	visibility: hidden;
+}
+
+.mixes label {
+	position: relative;
+	max-width: 20rem;
+	padding-inline: 0.875rem;
+	cursor: pointer;
+}
+
+.mixes label:has(:focus-visible) {
+	outline: 2px solid var(--pz-focus);
+	outline-offset: -2px;
+}
+
+.date {
+	font-size: 0.875rem;
+	white-space: nowrap;
+}
+
+.new .date {
+	color: var(--pz-link);
+	font-weight: 600;
+	opacity: 1;
+}
+
+/* Where the system gives the colours, none of those above shows which is chosen. */
+@media (forced-colors: active) {
+	.views [aria-current='true'],
+	.people [aria-pressed='true'],
+	.mixes label:has(:checked) {
+		background: Highlight;
+		color: HighlightText;
+		forced-color-adjust: none;
+	}
 }
 
 [data-view='notes'] h1 {
@@ -339,7 +409,7 @@ footer,
 	align-content: flex-start;
 	gap: 0.5rem;
 	max-width: 30rem;
-	height: max(100svh - var(--dock) - var(--header) - 6.5rem, 7rem);
+	height: max(100svh - var(--dock) - var(--header) - var(--head), 7rem);
 	margin-inline: auto;
 	overflow-x: clip;
 	pointer-events: none;
@@ -558,6 +628,25 @@ footer,
 	font-size: 0.875rem;
 }
 
+/* What the song's maker has ticked off. */
+.tick {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	margin-inline-end: 0.625rem;
+	color: var(--pz-text-bright);
+	white-space: nowrap;
+}
+
+.tick .pz-icon {
+	width: 1rem;
+	height: 1rem;
+}
+
+.done :is(.text, .time) {
+	color: var(--pz-text-muted);
+}
+
 .foot .name {
 	flex: 1;
 	min-width: 0;
@@ -618,7 +707,7 @@ footer,
 	color: var(--pz-text-bright);
 }
 
-.people .name {
+:is(.people, .mixes) .name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -758,8 +847,13 @@ audio {
 @media (scripting: none) {
 	.views,
 	.hint,
+	.mixes,
 	.dock {
 		display: none;
+	}
+
+	.several .version {
+		display: block;
 	}
 
 	main {
@@ -919,14 +1013,22 @@ canvas {
 	}
 }
 
-/* Listeners enough for a second line are on this one, further on. */
-@media (width < 45em) {
-	.head {
-		gap: 0.75rem;
+/* Mixes that need more than the line are further on in it, */
+@media (width < 45em), (height < 30em) {
+	.mixes {
+		grid-auto-columns: max-content;
 	}
 
+	.mixes label {
+		max-width: 16rem;
+	}
+}
+
+/* and so are listeners. */
+@media (width < 45em) {
 	#copy {
 		gap: 0.375rem;
+		margin-inline-start: 0.75rem;
 		padding-inline: 0.625rem;
 	}
 
@@ -991,8 +1093,10 @@ canvas {
 		display: none;
 	}
 
-	/* What the song plays past is over its title, and beside the switch. */
-	[data-view='song'] body:is(:has(#count:not(:empty)):has(#play.playing), :has(.passing)) .head > div {
+	/* What the song plays past is over its title, which waits until it stops, and beside the switch of the views. It is
+	over the mixes too, for as long as it shows, unless the keyboard is there. */
+	[data-view='song'] body:has(#count:not(:empty)):has(#play.playing) .head > div:not(.mixes),
+	[data-view='song'] body:has(.passing) .head > div:not(:has(:focus-visible)) {
 		visibility: hidden;
 	}
 
@@ -1018,8 +1122,26 @@ canvas {
 	}
 }
 
-/* Its form in two lines. */
+/* The mixes are beside the title, and the form has two lines. */
 @media (height < 30em) and (width >= 30em) {
+	.several .head {
+		grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
+	}
+
+	.several h1 {
+		font-size: 1.5rem;
+	}
+
+	.mixes {
+		grid-area: 1 / 2;
+		max-width: calc(100% - 1.25rem);
+		margin: 0 0 0 1.25rem;
+	}
+
+	.several #copy {
+		grid-column: 3;
+	}
+
 	#writing {
 		grid-template-columns: auto minmax(0, 1fr);
 		max-width: 38rem;

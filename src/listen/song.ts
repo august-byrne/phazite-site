@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The song on a listening page (ListeningPage.astro), as the sample's file says (house-groove.json, which
-// scripts/listen-song.mjs makes) or Phazite told the sharing server (server/src/song.ts), and where in it a moment and a
-// bar are.
+// The song on a listening page (ListeningPage.astro) and its mixes, as the sample's file says (house-groove.json, which
+// scripts/listen-song.mjs makes) or Phazite told the sharing server (server/src/song.ts), and where in a mix a moment and
+// a bar are.
 
 /** The colours the app gives a song's sections, by the words it saves. */
 export type Colour =
@@ -24,10 +24,22 @@ export interface Section {
 export interface Song {
 	/** The listener's notes are kept under it. */
 	id: string;
-	/** Where everyone's notes are, for a song that came by a link: shared-notes.ts. */
-	notes?: string;
+	/** Where the sharing server has it, if it came by a link: everyone's notes (shared-notes.ts), and mixes that are new. */
+	address?: string;
+	/** When its link ends then, in milliseconds. */
+	ends?: number;
 	title: string;
-	/** The version of the song to hear: its name, and the day it was made, as 2026-12-26. */
+	/** All that can be heard, the newest first. */
+	mixes: [Mix, ...Mix[]];
+}
+
+/** One mix of a song: its sound, and what is shown of it. */
+export interface Mix {
+	/** Which it is of the song's, from 1, in the order they came. */
+	number: number;
+	/** Where its sound is. */
+	sound: string;
+	/** Its name, and the day it was made, as 2026-12-26. */
 	version: { name: string; date: string };
 	/** How long its sound is. */
 	seconds: number;
@@ -35,40 +47,69 @@ export interface Song {
 	bars: number[];
 	/** In the song's order. Before the first there may be bars in none, and a song may have none at all. */
 	sections: Section[];
-	/** How loud the song is, from 0 to 255, the same number of slices for each bar: a byte each, in base64. */
+	/** How loud it is, from 0 to 255, the same number of slices for each bar: a byte each, in base64. */
 	waveform: string;
 }
 
-export function countBars(song: Pick<Song, 'bars'>) {
-	return song.bars.length - 1;
+const days = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+/** A day as the page says it, "Dec 26, 2026", the same everywhere on earth. */
+export function formatDay(day: string | number) {
+	return days.format(new Date(day));
 }
 
-/** The nearest moment in the song that something can be heard from: at its very end nothing is left. */
-export function clampTime(song: Pick<Song, 'seconds'>, seconds: number) {
-	return Math.min(Math.max(seconds, 0), song.seconds - 0.1);
+export function countBars(mix: Pick<Mix, 'bars'>) {
+	return mix.bars.length - 1;
+}
+
+/** The nearest moment in a mix that something can be heard from: at its very end nothing is left. */
+export function clampTime(mix: Pick<Mix, 'seconds'>, seconds: number) {
+	return Math.min(Math.max(seconds, 0), mix.seconds - 0.1);
 }
 
 /** The bar a moment is in, from 1. What rings on after the last bar is still in it. */
-export function getBarAt(song: Pick<Song, 'bars'>, seconds: number) {
+export function getBarAt(mix: Pick<Mix, 'bars'>, seconds: number) {
 	// By hundredths, so that a bar's start is in it as it is written too.
 	const at = toHundredths(seconds);
 	let bar = 1;
 	// By halves: the map asks for a bar every few pixels, and a song may have a thousand.
-	for (let end = countBars(song) + 1; end - bar > 1; ) {
+	for (let end = countBars(mix) + 1; end - bar > 1; ) {
 		const middle = Math.floor((bar + end) / 2);
-		if (toHundredths(song.bars[middle - 1] ?? 0) <= at) bar = middle;
+		if (toHundredths(mix.bars[middle - 1] ?? 0) <= at) bar = middle;
 		else end = middle;
 	}
 	return bar;
 }
 
-export function getSectionAt(song: Pick<Song, 'sections'>, bar: number) {
-	return song.sections.findLast((section) => section.bar <= bar);
+/** Where a moment is in bars, which is the same place in every mix, however fast it is: 2.5 is halfway through the second.
+In front of the first bar, and in what rings on after the last, it goes on in bars as long as that one. */
+export function getBarPlace(mix: Pick<Mix, 'bars'>, seconds: number) {
+	const bar = getBarAt(mix, seconds);
+	const { start, length } = measureBar(mix, bar);
+	// A bar's start as it is written may be a little before it.
+	const isAtStart = seconds < start && toHundredths(seconds) >= toHundredths(start);
+	return isAtStart ? bar : bar + (seconds - start) / length;
 }
 
-/** A place in the song in words: "Bar 17, Drop". */
-export function describeBar(song: Pick<Song, 'sections'>, bar: number) {
-	const section = getSectionAt(song, bar);
+/** The moment in a mix that is at such a place, in seconds. */
+export function getTimeAt(mix: Pick<Mix, 'bars'>, place: number) {
+	const bar = Math.min(Math.max(Math.floor(place), 1), countBars(mix));
+	const { start, length } = measureBar(mix, bar);
+	return start + (place - bar) * length;
+}
+
+function measureBar({ bars }: Pick<Mix, 'bars'>, bar: number) {
+	const start = bars[bar - 1] ?? 0;
+	return { start, length: (bars[bar] ?? start + 1) - start };
+}
+
+export function getSectionAt(mix: Pick<Mix, 'sections'>, bar: number) {
+	return mix.sections.findLast((section) => section.bar <= bar);
+}
+
+/** A place in a mix in words: "Bar 17, Drop". */
+export function describeBar(mix: Pick<Mix, 'sections'>, bar: number) {
+	const section = getSectionAt(mix, bar);
 	return section ? `Bar ${bar}, ${section.name}` : `Bar ${bar}`;
 }
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The server on a Cloudflare that fails, for faults.test.js and hangup.test.js. While there is a file "broken" in the
 // bucket, no link hears of its place, none that can be heard says how it stands, none deletes its sound, and each takes a
-// second to say that its sound is here. While there is one named "full", a link that ends finds its database full. For a
-// request with the header "X-Unreadable", the bucket reads nothing. The desk is always far away, and each link counts
-// what its database reads.
+// second to say that its sound is here. While there is one named "stuck", no sound is deleted, and all else goes well.
+// While there is one named "full", a link that ends finds its database full, so that its clock can't be set either, and
+// while there is one named "crowded", there is room there for a note, but not to count it. For a request with the header
+// "X-Unreadable", the bucket reads nothing. The desk is always far away, each link counts what its database reads, and
+// they are counted as they begin.
 
 import server, { Desk as WholeDesk, Link as WholeLink } from '../src/index.ts';
 
@@ -29,6 +31,8 @@ export class Desk extends WholeDesk {
 	}
 }
 
+let begun = 0;
+
 export class Link extends WholeLink {
 	cursors = [];
 
@@ -36,22 +40,39 @@ export class Link extends WholeLink {
 		const { SONGS } = env;
 		const has = async (name) => !!(await SONGS.head(name));
 		const remove = async (name) => {
-			if (await has('broken')) throw new Error('The bucket is broken.');
+			if ((await has('broken')) || (await has('stuck'))) throw new Error('The bucket is broken.');
 			return SONGS.delete(name);
 		};
 		super(ctx, { ...env, SONGS: { delete: remove } });
 		this.has = has;
+		const setAlarm = ctx.storage.setAlarm.bind(ctx.storage);
+		ctx.storage.setAlarm = async (time) => {
+			if (this.isFull) throw new Error('database or disk is full: SQLITE_FULL');
+			return setAlarm(time);
+		};
 	}
 
 	get sql() {
 		const { sql } = this.ctx.storage;
 		const exec = (query, ...values) => {
-			if (this.isFull && /^\s*(INSERT|UPDATE)/.test(query)) throw new Error('database or disk is full: SQLITE_FULL');
+			const isTooMuch = this.isFull ? /^\s*(INSERT|UPDATE)/ : /^\s*UPDATE link/;
+			if ((this.isFull || this.isCrowded) && isTooMuch.test(query))
+				throw new Error('database or disk is full: SQLITE_FULL');
 			const cursor = sql.exec(query, ...values);
 			this.cursors.push(cursor);
 			return cursor;
 		};
 		return { exec, databaseSize: sql.databaseSize };
+	}
+
+	async begin(...mix) {
+		++begun;
+		return super.begin(...mix);
+	}
+
+	/** How many links began, with a database each. */
+	countBegun() {
+		return begun;
 	}
 
 	/** How many rows its database read since it was asked last. */
@@ -61,22 +82,28 @@ export class Link extends WholeLink {
 
 	async getState(owner) {
 		const state = super.getState(owner);
-		if (state.isReady && (await this.has('broken'))) throw new Error('The link is broken.');
+		if (state.mixes?.[0].isReady && (await this.has('broken'))) throw new Error('The link is broken.');
 		return state;
 	}
 
-	async finishSound() {
+	async finishSound(...mix) {
 		if (await this.has('broken')) await pause(1000);
-		return super.finishSound();
+		return super.finishSound(...mix);
 	}
 
-	async end(...owner) {
+	async putNote(...note) {
+		this.isCrowded = await this.has('crowded');
+		return super.putNote(...note);
+	}
+
+	async end(...mix) {
 		this.isFull = await this.has('full');
-		return super.end(...owner);
+		return super.end(...mix);
 	}
 
 	/** Does what the clock does once its time has come. */
 	async ring() {
+		this.isFull = await this.has('full');
 		return { at: await this.ctx.storage.getAlarm(), done: await this.alarm() };
 	}
 }

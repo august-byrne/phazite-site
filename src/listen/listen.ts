@@ -2,28 +2,46 @@
 // What the listening page does (ListeningPage.astro): the player (player.ts), and the notes, each written at a moment of
 // the song and kept in the listener's browser (notes.ts) or, on a song that came by a link, for everyone who has that
 // (shared-notes.ts). It shows the song (timeline.ts), with a bubble over the pointer for the note that is open or being
-// written there and for those it plays past (passing.ts), or else all the notes (list.ts).
+// written there and for those it plays past (passing.ts), or else all the notes (list.ts). Of a song with several mixes one
+// plays, and all of this goes along as another does (mixes.ts).
 
 import { barsLit, describeRow, getRowID, makeNote, makeOffer, NoteList, restTime, type NoteActions, type Offer } from './list';
-import { countNotes, keep, Notes, readKept, writeNotes, type Note, type NoteKeeper } from './notes';
+import { MixSwitch } from './mixes';
+import { countNotes, findMoment, isPlace, keep, makePlace, Notes, readKept, writeNotes } from './notes';
+import type { Note, NoteKeeper } from './notes';
 import { clone, find, keepFocus, setAttribute, setText, whenLetGo } from './page';
 import { PassingNotes } from './passing';
 import { Player } from './player';
 import { SharedNotes } from './shared-notes';
-import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, parseTime, type Song } from './song';
+import {
+	clampTime,
+	describeBar,
+	formatDay,
+	formatExactTime,
+	getBarAt,
+	getBarPlace,
+	getSectionAt,
+	getTimeAt,
+	parseTime,
+	type Mix,
+	type Song,
+} from './song';
 import { Timeline } from './timeline';
 
 /** What the page shows: the song, where notes are written, or all of them. */
 type View = 'song' | 'notes';
 
 /** A note being written: a new one, or one there is, again. */
-type Draft = Pick<Note, 'id' | 'at' | 'text' | 'name'>;
+type Draft = Pick<Note, 'id' | 'place' | 'at' | 'text' | 'name'>;
 
-const song = JSON.parse(find('#data').textContent ?? '') as Song;
-const player = new Player(song);
-const timeline = new Timeline(song, player);
-const notes: NoteKeeper = song.notes ? new SharedNotes(song, song.notes) : new Notes(song.id);
-const passing = new PassingNotes(song, notes, player);
+let song = JSON.parse(find('#data').textContent ?? '') as Song;
+const player = new Player(song.title, song.mixes[0]);
+const timeline = new Timeline(player);
+const notes: NoteKeeper = song.address
+	? new SharedNotes(song, player.mix, song.address)
+	: new Notes(song.id, player.mix);
+const passing = new PassingNotes(notes, player);
+const mixes = new MixSwitch();
 const keptName = 'phazite-listener';
 const keptDraft = `phazite-draft-${song.id}`;
 
@@ -47,8 +65,10 @@ let onCard: string | Offer | undefined; // what the card shows
 let goesBackTo: number | undefined; // how far all the notes were scrolled, if the listener came from there to change one
 let goesOnAt: number | undefined; // where the song goes on, if it played when the listener began to write
 let isCarried = false; // whether the note being written goes along as the listener moves the strip
+const unsaid = { done: '', news: '' }; // what a screen reader is to say next, of what the listener did and of the song
 let speaking: ReturnType<typeof setTimeout> | undefined;
 let untilRest: ReturnType<typeof setTimeout> | undefined; // what others changed shows then
+let arrived: Song | undefined; // what became of the song meanwhile, which shows then too
 
 //==============================================================================
 // The two views.
@@ -108,11 +128,11 @@ const actions: NoteActions = {
 		else openNote(note.id);
 		player.play();
 	},
-	edit({ id, at, text, name }) {
-		openForm({ id, at, text, name });
+	edit({ id, place, at, text, name }) {
+		openForm({ id, place, at, text, name });
 	},
 	remove(note) {
-		const { id, at, made, name } = note;
+		const { id, place, at, made, name } = note;
 		const draft = writing?.id === note.id ? writing : undefined;
 		const isLost = draft && isWritten();
 		notes.remove(note.id);
@@ -123,7 +143,7 @@ const actions: NoteActions = {
 			keepDraft();
 		}
 		if (isLost) offerDraft(draft);
-		offer({ kind: 'removed', id, at, made, name, text: 'Note deleted.', haveBack: () => putBack(note) });
+		offer({ kind: 'removed', id, place, at, made, name, text: 'Note deleted.', haveBack: () => putBack(note) });
 		showNotes();
 		bringToOffer();
 	},
@@ -133,7 +153,7 @@ const actions: NoteActions = {
 		find('#play').focus();
 	},
 };
-const list = new NoteList(song, actions);
+const list = new NoteList(player, actions);
 
 function showNotes() {
 	const all = notes.getAll();
@@ -171,8 +191,13 @@ function showChanged() {
 /** The same, but neither from under a finger that is just pressing one nor while the page moves, which would stop it. */
 function showOthers() {
 	clearTimeout(untilRest);
-	if (list.isMoving) untilRest = setTimeout(notes.onChange, restTime);
-	else showChanged();
+	if (list.isMoving) {
+		untilRest = setTimeout(notes.onChange, restTime);
+		return;
+	}
+	if (arrived) takeSongAnew(arrived);
+	arrived = undefined;
+	showChanged();
 }
 
 /** Opens a note, or none: on the card over the pointer, and among the others. */
@@ -206,7 +231,7 @@ function makeCard(it: Note | Offer) {
 	if ('kind' in it) return [makeOffer(it, actions)];
 	const close = clone('#close');
 	close.addEventListener('click', () => openNote(undefined));
-	return [makeNote(it, song, actions), close];
+	return [makeNote(it, player.mix, actions), close];
 }
 
 /** Offers something to have back: among the notes, and on the card, until something else is there. */
@@ -229,7 +254,7 @@ function bringToOffer() {
 	say(it.text);
 }
 
-function putBack(note: Note) {
+function putBack({ isDone, ...note }: Note) {
 	notes.put(note);
 	showNotes();
 	bringTo(note);
@@ -269,27 +294,78 @@ function followSong() {
 
 /** Whether the song is so close to a moment that what is there is of interest. */
 function isNear(at: number) {
-	return Math.abs(getBarAt(song, player.seconds) - getBarAt(song, at)) < barsLit;
+	return Math.abs(getBarAt(player.mix, player.seconds) - getBarAt(player.mix, at)) < barsLit;
 }
 
 /** Whether a note is right where the song waits. */
 function isAtPointer({ at }: Pick<Note, 'at'>) {
-	return !player.isPlaying && formatExactTime(clampTime(song, player.seconds)) === formatExactTime(at);
+	return !player.isPlaying && formatExactTime(clampTime(player.mix, player.seconds)) === formatExactTime(at);
 }
 
-/** Marks the song where the notes are that show, and, with a ring, where the one being written goes. */
+/** Marks the song where the notes are that show and aren't done, and, with a ring, where the one being written goes. */
 function showPlaces() {
-	if (view === 'notes') timeline.setMarks(list.shown);
-	else timeline.setMarks(notes.getAll().filter((note) => note.id !== writing?.id), writing?.at);
+	const open = (view === 'notes' ? list.shown : notes.getAll()).filter(({ isDone }) => !isDone);
+	if (view === 'notes') timeline.setMarks(open);
+	else timeline.setMarks(open.filter((note) => note.id !== writing?.id), writing?.at);
 	if (!writing) return;
-	const bar = getBarAt(song, writing.at);
+	const bar = getBarAt(player.mix, writing.at);
 	find('#note-bar').textContent = `Bar ${bar}`;
-	find('#note-section').textContent = getSectionAt(song, bar)?.name ?? '';
+	find('#note-section').textContent = getSectionAt(player.mix, bar)?.name ?? '';
 }
 
 /** A moment in words: "0:31.48, Bar 17, Drop". */
 function describe(at: number) {
-	return `${formatExactTime(at)}, ${describeBar(song, getBarAt(song, at))}`;
+	return `${formatExactTime(at)}, ${describeBar(player.mix, getBarAt(player.mix, at))}`;
+}
+
+//==============================================================================
+// The mixes.
+
+/** Plays another mix, from the bar where the song is, or, once it has ended, anew, and has all that shows be where it is
+in that. */
+function takeMix(mix: Mix) {
+	const before = player.mix;
+	const goOver = (at: number) => clampTime(mix, getTimeAt(mix, getBarPlace(before, at)));
+	// A time that was just typed is one in the mix before.
+	takeTime(placeNote);
+	const seconds = player.hasEnded ? 0 : goOver(player.seconds);
+	openedAt = goOver(openedAt);
+	if (goesOnAt !== undefined) goesOnAt = goOver(goesOnAt);
+	for (const it of [writing, ...offers]) if (it) it.at = findMoment(mix, it.place);
+	notes.takeMix(mix);
+	player.take(mix, seconds);
+	if (writing) timeField.value = formatExactTime(writing.at);
+	passing.clear();
+	onCard = undefined;
+	showMixes();
+	showChanged();
+	timeline.show();
+}
+
+/** Shows the switch, without moving the notes from before their reader as it comes or goes. */
+function showMixes() {
+	list.keepPlace(() => mixes.show(song.mixes, player.mix));
+}
+
+/** Takes in what became of the song: a mix is new, say, or gone, and if it is the one that plays, the newest goes on. */
+function takeSongAnew(next: Song) {
+	const isNew = !song.mixes.some(({ number }) => number === next.mixes[0].number);
+	const before = player.mix;
+	song = next;
+	setText(find('#song'), song.title);
+	document.title = `${song.title} | Phazite`;
+	player.setTitle(song.title);
+	const ends = document.querySelector('#ends');
+	if (ends && song.ends) ends.textContent = formatDay(song.ends);
+	const newest = song.mixes[0];
+	if (!song.mixes.some(({ number }) => number === before.number)) {
+		takeMix(newest);
+		say(`${before.version.name} is gone. Switched to ${newest.version.name}.`, 'news');
+	} else {
+		showMixes();
+		if (isNew) say(`There is a new mix: ${newest.version.name}.`, 'news');
+	}
+	keepFormInView();
 }
 
 //==============================================================================
@@ -311,7 +387,7 @@ function openForm(draft: Draft) {
 /** Shows the form for a note, and the song at its moment. */
 function write(draft: Draft) {
 	holdSong();
-	writing = { ...draft, at: clampTime(song, draft.at) };
+	writing = { ...draft, at: clampTime(player.mix, draft.at) };
 	player.goTo(writing.at);
 	timeField.value = formatExactTime(writing.at);
 	textField.value = draft.text;
@@ -320,6 +396,11 @@ function write(draft: Draft) {
 	showNotes();
 	textField.focus();
 	form.scrollIntoView({ block: 'nearest' });
+}
+
+/** Has the form be in view while someone writes there, though there is more above it now, or less room. */
+function keepFormInView() {
+	if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });
 }
 
 /** Has the song wait while a note is written. It goes on after, where it was. */
@@ -344,9 +425,13 @@ function isWritten() {
 	const name = writing.name.trim();
 	const before = notes.find(writing.id);
 	if (!before) return text !== '';
+	return isMoved(writing, before) || text !== before.text || name !== before.name;
+}
+
+/** Whether a note is written at another moment than it is at. */
+function isMoved(draft: Draft, note: Note) {
 	// Times are alike if they are written alike: a tenth on and a tenth back may differ by a rounding error.
-	const isMoved = formatExactTime(writing.at) !== formatExactTime(clampTime(song, before.at));
-	return isMoved || text !== before.text || name !== before.name;
+	return formatExactTime(draft.at) !== formatExactTime(clampTime(player.mix, note.at));
 }
 
 /** Keeps the form as it is, in case the page closes. */
@@ -369,6 +454,7 @@ function moveNote(at: number) {
 function placeNote(at: number) {
 	if (!writing) return;
 	writing.at = at;
+	writing.place = makePlace(player.mix, at);
 	timeField.value = formatExactTime(at);
 	selectTime();
 	keepDraft();
@@ -382,7 +468,7 @@ function takeTime(move = moveNote) {
 	if (!writing || !isTyped()) return;
 	const typed = parseTime(timeField.value);
 	if (typed === undefined) timeField.value = formatExactTime(writing.at);
-	else move(clampTime(song, typed));
+	else move(clampTime(player.mix, typed));
 }
 
 /** Whether the field has another time than the note: one still being typed. */
@@ -398,19 +484,28 @@ function selectTime() {
 /** Moves the note this many seconds on. */
 function step(seconds: number) {
 	takeTime();
-	if (writing) moveNote(clampTime(song, writing.at + seconds));
+	if (writing) moveNote(clampTime(player.mix, writing.at + seconds));
 }
 
 /** Offers a draft that was cancelled: right after its note, or where that would be. */
 function offerDraft(draft: Draft) {
 	const note = notes.find(draft.id);
-	const { at, name } = note ?? draft;
-	const text = `${note ? 'Change to the note' : 'Note'} at ${formatExactTime(at)} not saved.`;
-	const haveBack = () => {
-		if (!isWritten()) withdraw(it);
-		openForm(draft);
+	const { place, at, name } = note ?? draft;
+	const it: Offer = {
+		kind: 'unsaved',
+		id: draft.id,
+		place,
+		at,
+		made: note?.made ?? Infinity,
+		name,
+		get text() {
+			return `${note ? 'Change to the note' : 'Note'} at ${formatExactTime(this.at)} not saved.`;
+		},
+		haveBack: () => {
+			if (!isWritten()) withdraw(it);
+			openForm({ ...draft, at: findMoment(player.mix, draft.place) });
+		},
 	};
-	const it: Offer = { kind: 'unsaved', id: draft.id, at, made: note?.made ?? Infinity, name, text, haveBack };
 	offer(it);
 }
 
@@ -421,14 +516,18 @@ function save() {
 		textField.focus();
 		return;
 	}
-	const before = notes.find(writing.id);
+	const { id, at, place } = writing;
+	const before = notes.find(id);
+	const isKept = before && !isMoved(writing, before);
 	const note: Note = {
-		id: writing.id,
-		at: writing.at,
+		id,
+		// One whose words alone are changed stays with the mix it was about, whichever plays.
+		...(isKept ? { at: before.at, place: before.place } : { at, place }),
 		text,
 		name: nameField.value.trim(),
-		version: before?.version ?? song.version.name,
 		made: before?.made ?? Date.now(),
+		// What says something else now isn't done.
+		isDone: isKept && text === before.text && before.isDone,
 	};
 	notes.put(note);
 	keep(keptName, note.name);
@@ -466,8 +565,9 @@ add.addEventListener('click', () => {
 	if (writing && isAtPointer(writing)) return;
 	// First, so that the note is right where the song waits.
 	holdSong();
-	if (writing) moveNote(clampTime(song, player.seconds));
-	else write({ id: makeID(), at: player.seconds, text: '', name: readKept<string>(keptName) ?? '' });
+	const at = clampTime(player.mix, player.seconds);
+	if (writing) moveNote(at);
+	else write({ id: makeID(), place: makePlace(player.mix, at), at, text: '', name: readKept<string>(keptName) ?? '' });
 });
 form.addEventListener('submit', (event) => {
 	event.preventDefault();
@@ -506,7 +606,7 @@ find('#cancel').addEventListener('click', cancel);
 find('#copy').addEventListener('click', async () => {
 	const shown = getShown();
 	try {
-		await navigator.clipboard.writeText(writeNotes(song, shown));
+		await navigator.clipboard.writeText(writeNotes(song, player.mix, shown));
 		const label = find('#copy span:last-child');
 		label.textContent = 'Copied';
 		setTimeout(() => (label.textContent = 'Copy notes'), 2000);
@@ -524,7 +624,7 @@ function getShown() {
 /** Shows the notes as text, for the listener to copy where the browser wouldn't. */
 function showText() {
 	const field = find<HTMLTextAreaElement>('#text-to-copy');
-	field.value = writeNotes(song, getShown());
+	field.value = writeNotes(song, player.mix, getShown());
 	field.hidden = false;
 	field.focus({ preventScroll: true });
 	field.select();
@@ -558,10 +658,15 @@ function whileHeld(button: HTMLElement, act: () => void) {
 	});
 }
 
-/** Has a screen reader say something, once nothing else is to be said right after it, as when a button is held. */
-function say(text: string) {
+/** Has a screen reader say something, once nothing else is to be said right after it, as when a button is held. News of
+the song is said all the same. */
+function say(text: string, kind: keyof typeof unsaid = 'done') {
+	unsaid[kind] = text;
 	clearTimeout(speaking);
-	speaking = setTimeout(() => (find('#message').textContent = text), 200);
+	speaking = setTimeout(() => {
+		find('#message').textContent = `${unsaid.done} ${unsaid.news}`.trim();
+		unsaid.done = unsaid.news = '';
+	}, 200);
 }
 
 function makeID() {
@@ -577,7 +682,7 @@ player.onMove = () => {
 player.onPlay = () => (goesOnAt = undefined);
 player.onPlayed = (from, to) => {
 	if (view === 'song' && !writing)
-		passing.add(notes.getAll().filter(({ id, at }) => at >= from && at < to && id !== open));
+		passing.add(notes.getAll().filter(({ id, at, isDone }) => !isDone && at >= from && at < to && id !== open));
 };
 passing.onPick = (note) => bringTo(note);
 timeline.onTake = takeSong;
@@ -604,7 +709,17 @@ window.addEventListener('hashchange', () => {
 	if (readView() !== view) showView(readView());
 	history.scrollRestoration = 'auto';
 });
+mixes.onPick = (number) => {
+	const mix = song.mixes.find((mix) => mix.number === number);
+	if (mix && mix.number !== player.mix.number) takeMix(mix);
+};
 notes.onChange = () => whenLetGo(showOthers);
+notes.onSong = (next) => {
+	arrived = next;
+	notes.onChange();
+};
+// It may be gone: taken down, or over.
+player.onFail = () => notes.look();
 /** Takes up what another tab did. */
 function readNotes() {
 	notes.read();
@@ -614,12 +729,16 @@ window.addEventListener('storage', ({ key }) => key === notes.keptAs && readNote
 // While the browser had the page put by, for its Back button, it may have told it nothing.
 window.addEventListener('pageshow', ({ persisted }) => persisted && readNotes());
 // Say, for the keyboard on the screen.
-window.addEventListener('resize', () => {
-	if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });
-});
+window.addEventListener('resize', keepFormInView);
 
-const kept = readKept<Omit<Draft, 'id'> & { id?: string }>(keptDraft);
-if (typeof kept?.text === 'string' && typeof kept.name === 'string' && Number.isFinite(kept.at))
-	write({ id: makeID(), ...kept });
-else showNotes();
+mixes.show(song.mixes, player.mix);
+const kept = readKept<Partial<Draft>>(keptDraft);
+if (typeof kept?.text === 'string' && typeof kept.name === 'string') {
+	const { text, name } = kept;
+	// Where nothing says what it is about, it is at the time it has, if any.
+	const place = isPlace(kept.place) ? kept.place : makePlace(player.mix, clampTime(player.mix, Number(kept.at) || 0));
+	// It goes on on the mix it is about.
+	mixes.onPick(place.mix);
+	write({ id: kept.id ?? makeID(), place, at: findMoment(player.mix, place), text, name });
+} else showNotes();
 showView(readView());

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { makeKey, makeSong, startServer } from './share.js';
+import { make, makeKey, makeSong, send, startServer } from './share.js';
 
 const server = await startServer();
 const { askLink, makePerson, restart, share } = server;
@@ -27,8 +27,10 @@ test('everyone with the link sees every note, and which are theirs', async () =>
 	const answer = await put(ann, link, first, { at, text: 'The snare is <b>loud</b>', name: 'Ann' });
 	assert.equal(answer.status, 200);
 	const { note } = await answer.json();
-	const { made, ...rest } = note;
-	assert.deepEqual(rest, { id: first, at, text: 'The snare is <b>loud</b>', name: 'Ann', isMine: true });
+	const { made, bar, ...rest } = note;
+	const about = { mix: 1, version: 'Second mix', at, text: 'The snare is <b>loud</b>', name: 'Ann' };
+	assert.deepEqual(rest, { id: first, ...about, isDone: false, isMine: true });
+	assert.ok(Math.abs(bar - (1 + at / 2)) < 1e-9, `bar ${bar}`);
 	assert.ok(made >= before && made <= Date.now());
 	await put(ben, link, second, { at: 1, text: 'Nice' });
 	await put(ben, link, third, { at, text: 'Yes', name: 'Ben' });
@@ -50,7 +52,7 @@ test('a note is changed by who wrote it, and taken away by them or the song’s 
 	const id = randomUUID();
 	const { note } = await (await put(ann, link, id, { at: 1, text: 'One', name: 'Ann' })).json();
 	const changed = await (await put(ann, link, id, { at: 2, text: 'Two', name: 'Ann' })).json();
-	assert.deepEqual(changed.note, { ...note, at: 2, text: 'Two' });
+	assert.deepEqual(changed.note, { ...note, at: 2, bar: 2, text: 'Two' });
 
 	for (const answer of [await put(ben, link, id, { at: 1, text: 'Mine', name: 'Ben' }), await remove(ben, link, id)]) {
 		assert.equal(answer.status, 403);
@@ -76,7 +78,10 @@ test('who has the notes as they are gets none of them again', async () => {
 	const [ann, ben] = [makePerson(), makePerson()];
 	const id = randomUUID();
 	await put(ann, link, id, { at: 1, text: 'One', name: 'Ann' });
-	const tag = (await get(ann, link)).headers.get('ETag');
+	const { headers } = await get(ann, link);
+	// The browser asks each time, and nothing in between keeps them.
+	assert.equal(headers.get('Cache-Control'), 'private, no-cache');
+	const tag = headers.get('ETag');
 	const again = async (ask, known) => (await get(ask, link, { 'If-None-Match': known })).status;
 	assert.equal(await again(ann, tag), 304);
 	// As Cloudflare writes it for an answer that it compressed.
@@ -86,6 +91,8 @@ test('who has the notes as they are gets none of them again', async () => {
 	const changes = [
 		() => put(ben, link, randomUUID(), { at: 1, text: 'Two', name: '' }),
 		() => put(ann, link, id, { at: 1, text: 'One more', name: 'Ann' }),
+		() => put(ann, link, id, { at: 1.5, text: 'One more', name: 'Ann' }),
+		() => put(ann, link, id, { at: 1.5, text: 'One more', name: 'Anna' }),
 		() => remove(ann, link, id),
 	];
 	for (const change of changes) {
@@ -93,6 +100,10 @@ test('who has the notes as they are gets none of them again', async () => {
 		assert.equal(await again(ann, known), 304);
 		await change();
 		assert.equal(await again(ann, known), 200);
+		// Asked for again, as after an answer that got lost, it is nothing new for anyone.
+		const then = (await get(ann, link)).headers.get('ETag');
+		if (change !== changes[0]) await change();
+		assert.equal(await again(ann, then), 304);
 	}
 });
 
@@ -129,7 +140,7 @@ test('a link takes so many notes, and so many from one listener', async () => {
 	const fill = async (who, count) => {
 		await askLink(
 			link.id,
-			`INSERT INTO notes SELECT value || ?1 || ?2, ?1, 1, 'x', '', 0 FROM (
+			`INSERT INTO notes (id, writer, at, text, name, made) SELECT value || ?1 || ?2, ?1, 1, 'x', '', 0 FROM (
 				WITH RECURSIVE numbers (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < ?2)
 				SELECT value FROM numbers
 			)`,
@@ -155,12 +166,12 @@ test('a link takes no more in its notes than was set aside for its database', as
 	const ann = makePerson();
 	const [first, second] = [randomUUID(), randomUUID()];
 	await put(ann, link, first, { at: 1, text: 'First', name: '' });
-	// Larger than a note may be, as that fills the two megabytes with a hundred of them.
+	// Larger than a note may be, as that fills their 600 KB with thirty of them.
 	const long = 'x'.repeat(20_000);
 	await askLink(
 		link.id,
-		`INSERT INTO notes SELECT value || '-long-note', 'someone', 1, ?, '', 0 FROM (
-			WITH RECURSIVE numbers (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 100)
+		`INSERT INTO notes (id, writer, at, text, name, made) SELECT value || '-long-note', 'someone', 1, ?, '', 0 FROM (
+			WITH RECURSIVE numbers (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 32)
 			SELECT value FROM numbers
 		)`,
 		long
@@ -170,7 +181,7 @@ test('a link takes no more in its notes than was set aside for its database', as
 		assert.equal((await put(ann, link, id, { at: 1, text: 'One too many', name: '' })).status, 409);
 	assert.equal((await getNotes(ann, link)).find(({ id }) => id === first).text, 'First');
 	// What is taken away gives its room back.
-	for (let number = 1; number <= 10; ++number)
+	for (let number = 1; number <= 5; ++number)
 		assert.equal((await remove(owner, link, `${number}-long-note`)).status, 204);
 	assert.equal((await put(ann, link, second, { at: 1, text: 'There is room', name: '' })).status, 200);
 });
@@ -185,4 +196,170 @@ test('the notes go with their link', async () => {
 	assert.equal((await put(ann, link, id, { at: 1, text: 'One', name: '' })).status, 404);
 	assert.equal((await remove(ann, link, id)).status, 404);
 	assert.deepEqual(await server.getTables(link.id), []);
+});
+
+//======================================================================================================================
+// Notes on several mixes.
+
+/** A song of so many bars, each this long. */
+const makeBars = (mix, count, length) => {
+	const bars = Array.from({ length: count + 1 }, (_, bar) => bar * length);
+	return makeSong({ mix, seconds: count * length + 1, bars, waveform: Buffer.alloc(count, 9).toString('base64') });
+};
+const tick = (ask, link, id, method = 'PUT') => ask(method, `/api/v1/links/${link.id}/notes/${id}/done`);
+
+test('a note is about one mix, and says its bar, by which it has its place on the others', async () => {
+	const owner = makePerson();
+	// The same eight bars, slower and then faster.
+	const link = await share(owner, makeBars('First mix', 8, 2));
+	const ann = makePerson();
+	const [early, late, first, fast] = ['on-the-early', 'on-the-late', 'on-the-first', 'on-the-fast'];
+	await put(ann, link, first, { at: 9, text: 'Bar 5 and a half', name: '' });
+	await share(owner, makeBars('Second mix', 8, 1), link);
+
+	// About the newest, unless it says which.
+	const about = async (id, note) => {
+		const { note: got } = await (await put(ann, link, id, { text: 'x', name: '', ...note })).json();
+		return [got.mix, got.version, got.at, got.bar];
+	};
+	assert.deepEqual(await about(early, { at: 2.25 }), [2, 'Second mix', 2.25, 3.25]);
+	assert.deepEqual(await about(early, { mix: 1, at: 2.5 }), [1, 'First mix', 2.5, 2.25]);
+	// What rings on after the last bar goes on in bars as long as that.
+	assert.deepEqual(await about(late, { mix: 1, at: 17 }), [1, 'First mix', 17, 9.5]);
+	// By their bars they come one after the other, wherever those are in the mix that each is about.
+	assert.deepEqual(await about(fast, { mix: 2, at: 7 }), [2, 'Second mix', 7, 8]);
+	const { notes, mixes } = await (await get(ann, link)).json();
+	assert.deepEqual(notes.map(({ id, bar }) => [id, bar]), [[early, 2.25], [first, 5.5], [fast, 8], [late, 9.5]]);
+	const { made, ends } = mixes[0];
+	assert.ok(made <= Date.now() && ends > made);
+	assert.deepEqual(mixes.map(({ number, title, version }) => [number, title, version]), [
+		[2, 'House Groove', 'Second mix'],
+		[1, 'House Groove', 'First mix'],
+	]);
+
+	assert.equal((await put(ann, link, late, { mix: 1, at: 17.5, text: 'x', name: '' })).status, 400);
+	assert.equal((await put(ann, link, late, { mix: 2, at: 9.5, text: 'x', name: '' })).status, 400);
+	for (const mix of [0, 1.5, '1', null])
+		assert.equal((await put(ann, link, late, { mix, at: 1, text: 'x', name: '' })).status, 400, String(mix));
+});
+
+test('a note outlives its mix, and one that comes too late for that is about the newest', async () => {
+	const owner = makePerson();
+	const link = await share(owner, makeBars('First mix', 8, 2));
+	const ann = makePerson();
+	const id = 'on-the-first';
+	await put(ann, link, id, { mix: 1, at: 9, text: 'Louder', name: 'Ann' });
+	await share(owner, makeBars('Second mix', 8, 1), link);
+	assert.equal((await owner('DELETE', `/api/v1/links/${link.id}/mixes/1`)).status, 204);
+	const [{ made, isMine, isDone, ...note }] = await getNotes(ann, link);
+	assert.deepEqual(note, { id, mix: 1, version: 'First mix', at: 9, bar: 5.5, text: 'Louder', name: 'Ann' });
+
+	// Its words can still change, and it stays where it was.
+	const say = async (sent) => (await (await put(ann, link, id, { text: 'Much louder', name: 'Ann', ...sent })).json()).note;
+	assert.deepEqual(await say({ mix: 1, at: 9 }), { ...note, text: 'Much louder', made, isMine, isDone });
+	// Elsewhere it is about a mix that is there: at the same time, or, in a shorter one, at its end.
+	const moved = await say({ mix: 1, at: 3 });
+	assert.deepEqual([moved.mix, moved.version, moved.at, moved.bar], [2, 'Second mix', 3, 4]);
+	const late = { mix: 1, at: 15, text: 'x', name: '' };
+	const { note: other } = await (await put(ann, link, 'too-late-for-it', late)).json();
+	assert.deepEqual([other.mix, other.at, other.bar], [2, 9, 10]);
+	// Sent again, as after an answer that got lost, it is the same note, which may be ticked off by then.
+	await tick(owner, link, 'too-late-for-it');
+	const known = (await get(ann, link)).headers.get('ETag');
+	const { note: again } = await (await put(ann, link, 'too-late-for-it', late)).json();
+	assert.deepEqual(again, { ...other, isDone: true });
+	assert.equal((await get(ann, link, { 'If-None-Match': known })).status, 304);
+});
+
+test('a note that its writer puts on another mix is there, at its bar there, and open again', async () => {
+	const owner = makePerson();
+	const link = await share(owner, makeBars('First mix', 8, 2));
+	await share(owner, makeBars('Second mix', 8, 1), link);
+	const ann = makePerson();
+	const [id, note] = ['on-the-first', { at: 4, text: 'Louder', name: 'Ann' }];
+	await put(ann, link, id, { mix: 1, ...note });
+	await tick(owner, link, id);
+	const { note: moved } = await (await put(ann, link, id, { mix: 2, ...note })).json();
+	assert.deepEqual([moved.mix, moved.version, moved.bar, moved.isDone], [2, 'Second mix', 5, false]);
+});
+
+test('the song’s owner ticks a note off, until its writer changes it', async () => {
+	const owner = makePerson();
+	const link = await share(owner);
+	const [ann, ben] = [makePerson(), makePerson()];
+	const [id, other] = [randomUUID(), randomUUID()];
+	const note = { mix: 1, at: 1, text: 'Louder', name: 'Ann' };
+	await put(ann, link, id, note);
+	await put(ann, link, other, { at: 2, text: 'Longer', name: 'Ann' });
+	const count = async () => {
+		const { notes, openNotes } = await (await owner('GET', `/api/v1/links/${link.id}`)).json();
+		return [notes, openNotes];
+	};
+	const isDone = async () => (await getNotes(ben, link)).find((note) => note.id === id).isDone;
+	assert.deepEqual(await count(), [2, 2]);
+
+	const nobody = makePerson({ key: null });
+	for (const method of ['PUT', 'DELETE']) {
+		for (const ask of [ann, ben]) {
+			const answer = await tick(ask, link, id, method);
+			assert.equal(answer.status, 403);
+			assert.equal(await getReason(answer), 'not_yours');
+		}
+		assert.equal((await tick(nobody, link, id, method)).status, 401);
+		assert.equal((await tick(owner, link, randomUUID(), method)).status, 404);
+	}
+	const known = (await get(ann, link)).headers.get('ETag');
+	const answer = await tick(owner, link, id);
+	assert.equal(answer.status, 200);
+	const { note: ticked } = await answer.json();
+	assert.deepEqual([ticked.id, ticked.text, ticked.isDone, ticked.isMine], [id, 'Louder', true, false]);
+	assert.equal((await get(ann, link, { 'If-None-Match': known })).status, 200);
+	assert.equal(await isDone(), true);
+	assert.deepEqual(await count(), [2, 1]);
+	// Twice is once, and changes nothing for those who have the notes.
+	const tag = (await get(ann, link)).headers.get('ETag');
+	assert.equal((await tick(owner, link, id)).status, 200);
+	assert.equal((await get(ann, link, { 'If-None-Match': tag })).status, 304);
+
+	// The same note sent again, as after a lost answer, stays done, and so does one whose writer gives another name.
+	await put(ann, link, id, note);
+	await put(ann, link, id, { ...note, name: 'Anna' });
+	assert.equal(await isDone(), true);
+	for (const change of [{ text: 'Louder still' }, { at: 1.5 }]) {
+		await put(ann, link, id, { ...note, ...change });
+		assert.equal(await isDone(), false, JSON.stringify(change));
+		await tick(owner, link, id);
+		await put(ann, link, id, { ...note, ...change });
+		assert.equal(await isDone(), true, JSON.stringify(change));
+	}
+	assert.equal((await tick(owner, link, id, 'DELETE')).status, 200);
+	assert.equal(await isDone(), false);
+	assert.deepEqual(await count(), [2, 2]);
+	// It is kept, as everything of a note.
+	await tick(owner, link, id);
+	await restart(link.id);
+	assert.equal(await isDone(), true);
+});
+
+test('who has the notes hears of a mix that came or went', async () => {
+	const owner = makePerson();
+	const link = await share(owner);
+	const ann = makePerson();
+	const ask = async (known) => {
+		const answer = await get(ann, link, known && { 'If-None-Match': known });
+		const tag = answer.headers.get('ETag');
+		if (answer.status === 304) return { tag };
+		return { tag, numbers: (await answer.json()).mixes.map(({ number }) => number) };
+	};
+	const { tag, numbers } = await ask();
+	assert.deepEqual(numbers, [1]);
+	const song = makeSong();
+	const more = await make(owner, song, link);
+	// Nobody hears of one that is only on its way.
+	assert.deepEqual(await ask(tag), { tag });
+	await send(owner, more, song.file);
+	const then = await ask(tag);
+	assert.deepEqual(then.numbers, [2, 1]);
+	await owner('DELETE', `/api/v1/links/${link.id}/mixes/1`);
+	assert.deepEqual((await ask(then.tag)).numbers, [2]);
 });

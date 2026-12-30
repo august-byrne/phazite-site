@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The songs' sound, a file for each link: how it comes in, and is looked at before anyone hears it, how it goes out, in
-// the parts that a player asks for, and that none stays longer than its link.
+// The songs' sound, a file for each mix: how it comes in, and is looked at before anyone hears it, how it goes out, in
+// the parts that a player asks for, and that none stays longer than its mix.
 
 import { answer } from './answers.ts';
+import { makeID } from './keys.ts';
 import type { StoredSound } from './link.ts';
 import { measureSound, NotOpus } from './opus.ts';
 import { Refusal } from './refusal.ts';
 
-/** How much longer or shorter than its song a sound may be, in seconds. */
-const leeway = 0.5;
+/** How much longer or shorter than its song a sound may be, in seconds: the listening page goes to a place up to so much
+before the song's end, and a sound that hasn't got that can't be played from there. */
+const leeway = 0.1;
 const contentType = 'audio/mp4';
 const day = 24 * 60 * 60_000;
 
-/** A link's sound in the bucket. The files are in folders by the day their links end. */
-export function getSoundPlace(id: string, ends: number) {
-	return `until/${getDay(ends)}/${id}.m4a`;
+/** Makes the name that the sound of a new mix is to have in the bucket. The files are in folders by the day their mixes
+end. No other mix has the same one, and nobody is told it (checkSound() says why). */
+export function makeSoundPlace(link: string, ends: number) {
+	return `until/${getDay(ends)}/${link}-${makeID()}.m4a`;
 }
 
 /** Stores the sound a request brings, if it is the one that was announced, and is Opus. */
@@ -38,8 +41,8 @@ export async function storeSound(request: Request, env: Env, sound: StoredSound 
 }
 
 async function checkSound(env: Env, { place, bytes, sha256, seconds }: StoredSound & { seconds: number }) {
-	// Where to look at it hangs on its link too, which was made only once the file was announced. If its maker knew, there
-	// could be anything in all other places. The same file on the same link gets the same answer each time.
+	// Where to look at it hangs on its place too, which was made only once the file was announced. If its maker knew, there
+	// could be anything everywhere else. The same file for the same mix gets the same answer each time.
 	const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${place} ${sha256}`));
 	const places = Array.from(new Uint32Array(hash), (number) => number / 2 ** 32);
 	const read = async (start: number, end: number) => {
@@ -87,7 +90,7 @@ export async function sendSound(request: Request, env: Env, { place, bytes, sha2
 }
 
 /** Deletes the sounds of the days that are over by a day and more. Their links have done so already, but should one ever
-fail, a song that is gone for everyone doesn't stay here. */
+fail, a mix that is gone for everyone doesn't stay here. */
 export async function sweepSounds(env: Env, now: number) {
 	const { delimitedPrefixes } = await env.SONGS.list({ prefix: 'until/', delimiter: '/' });
 	const last = `until/${getDay(now - day)}/`;

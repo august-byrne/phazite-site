@@ -1,0 +1,66 @@
+# Plays a share link's page in the browsers that the other tests can't use: Safari on a Mac and on simulated iPhones, and
+# Firefox (server/browsers/page.mjs), when the page's player changes and by hand (Actions > Page > Run workflow).
+# Actions are pinned to full commit hashes, as in the Phazite repository.
+name: Page
+
+on:
+  push:
+    paths:
+      - server/browsers/driver.mjs
+      - server/browsers/page.mjs
+      - src/listen/player.ts
+      - .github/workflows/page.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: server
+
+jobs:
+  page:
+    name: ${{ matrix.browser }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: safari, os: macos-26 }
+          - { browser: safari, os: macos-15 }
+          - { browser: iphone, os: macos-26 }
+          - { browser: iphone-18, os: macos-15 }
+          - { browser: firefox, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Get ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; else sudo apt-get update -q; sudo apt-get install -yq ffmpeg; fi
+
+      - name: Let Safari be driven
+        if: runner.os == 'macOS'
+        run: sudo safaridriver --enable
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: node browsers/page.mjs ${{ matrix.browser }}

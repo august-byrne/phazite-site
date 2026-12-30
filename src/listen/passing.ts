@@ -5,7 +5,6 @@
 import { describeWriter, type Note, type NoteKeeper } from './notes';
 import { clone, find, reducedMotion } from './page';
 import type { Player } from './player';
-import type { Song } from './song';
 
 /** How long a note takes to go, in seconds, as listen.css has it. */
 const goingTime = 0.25;
@@ -27,7 +26,6 @@ export class PassingNotes {
 	private pressed: Passing | undefined;
 
 	constructor(
-		private readonly song: Song,
 		private readonly notes: NoteKeeper,
 		private readonly player: Player
 	) {
@@ -80,7 +78,7 @@ export class PassingNotes {
 
 	private make(note: Note): Passing {
 		const element = clone('#passing-note');
-		const writer = describeWriter(note, this.song);
+		const writer = describeWriter(note, this.player.mix);
 		find('.name', element).textContent = writer && `${writer}: `;
 		find('.text', element).textContent = note.text;
 		return { note, until: note.at + getReadingTime(note.text), element };

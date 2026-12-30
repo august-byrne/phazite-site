@@ -9,9 +9,10 @@ import sound from '../listen/house-groove.mp3';
 import ListeningPage from '../listen/ListeningPage.astro';
 import type { Song } from '../listen/song';
 
-const song = file as Song;
+const { id, title, ...mix } = file;
+const song = { id, title, mixes: [{ number: 1, sound, ...mix }] } as Song;
 ---
 
-<ListeningPage song={song} sound={sound} home={withBase('')} icon={withBase('favicon.svg')}>
+<ListeningPage song={song} home={withBase('')} icon={withBase('favicon.svg')}>
 	<p>{song.title} comes with <a href={withBase('')}>Phazite</a>. Phazite is a free and open-source DAW.</p>
 </ListeningPage>

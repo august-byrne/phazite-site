@@ -3,19 +3,30 @@
 // a listener's own in their browser and nowhere else, as for the sample. Those on a song that came by a link are in
 // shared-notes.ts.
 
-import { describeBar, formatExactTime, getBarAt, type Song } from './song';
+import { clampTime, describeBar, formatExactTime, getBarAt, getBarPlace, getTimeAt, type Mix, type Song } from './song';
+
+/** What a note was written about: a moment of a mix. */
+export interface Place {
+	/** Which mix, by its number, and its version's name, which stays with the note once the mix is gone. */
+	mix: number;
+	version: string;
+	/** The moment, in seconds from that mix's start, and where that is in bars. */
+	at: number;
+	bar: number;
+}
 
 export interface Note {
 	id: string;
-	/** The moment it is about, in seconds from the song's start. */
+	place: Place;
+	/** Where that is in the mix that plays, in seconds from its start: findMoment(). */
 	at: number;
 	text: string;
 	/** Who wrote it, if they said. */
 	name: string;
-	/** The version of the song it was written about, by its name. */
-	version: string;
 	/** When it was written, in milliseconds: notes at the same moment are in this order. */
 	made: number;
+	/** Whether the song's maker has ticked it off. */
+	isDone?: boolean;
 	/** Whether another listener wrote it, who alone can change it. */
 	isOthers?: boolean;
 }
@@ -24,6 +35,8 @@ export interface Note {
 export interface NoteKeeper {
 	/** Called when what shows of them changed, but for what this page did itself. */
 	onChange: () => void;
+	/** Called when the song has other mixes than it had: one is new, say. */
+	onSong: (song: Song) => void;
 	/** Under which name the browser keeps something of them for every tab with the song: read() takes up what others did. */
 	readonly keptAs: string;
 	/** Whether it knows yet which there are. */
@@ -34,6 +47,10 @@ export interface NoteKeeper {
 	/** Adds a note, or writes a changed one over what it was. */
 	put(note: Note): void;
 	remove(id: string): void;
+	/** Has each be where it is in another mix, which plays from now on. */
+	takeMix(mix: Mix): void;
+	/** Finds out soon what became of the song and its notes elsewhere. */
+	look(): void;
 	read(): void;
 	/** What to say of where they are, if anything, and whether to heed it. */
 	describe(): { text: string; isWarning: boolean } | undefined;
@@ -59,8 +76,12 @@ export function keep(name: string, value: unknown) {
 	}
 }
 
+/** A listener's own note as their browser keeps it: with the version it is about, by its name, of a song with one mix. */
+type Kept = Omit<Note, 'place'> & Pick<Place, 'version'>;
+
 export class Notes implements NoteKeeper {
 	onChange = () => {};
+	onSong = () => {};
 	readonly keptAs: string;
 	readonly isLoaded = true;
 	/** Whether the browser keeps them. If not, they are gone once the page closes. */
@@ -69,7 +90,11 @@ export class Notes implements NoteKeeper {
 	/** What was changed here and the browser didn't keep, by the notes' IDs: a note, or nothing for a deleted one. */
 	private readonly unkept = new Map<string, Note | undefined>();
 
-	constructor(songID: string) {
+	constructor(
+		songID: string,
+		/** The song's only one. */
+		private readonly mix: Mix
+	) {
 		this.keptAs = `phazite-notes-${songID}`;
 		this.read();
 	}
@@ -90,10 +115,14 @@ export class Notes implements NoteKeeper {
 		this.change(id, undefined);
 	}
 
+	takeMix() {}
+
+	look() {}
+
 	read() {
 		const kept = readKept<unknown>(this.keptAs);
-		const notes = Array.isArray(kept) ? kept.filter(isNote) : [];
-		const others = notes.filter(({ id }) => !this.unkept.has(id));
+		const notes = Array.isArray(kept) ? kept.filter(isKept) : [];
+		const others = notes.filter(({ id }) => !this.unkept.has(id)).map((note) => this.takeUp(note));
 		this.notes = sort([...others, ...[...this.unkept.values()].filter((note) => note !== undefined)]);
 	}
 
@@ -106,51 +135,99 @@ export class Notes implements NoteKeeper {
 	private change(id: string, note: Note | undefined) {
 		this.unkept.set(id, note);
 		this.read();
-		this.areKept = keep(this.keptAs, this.notes);
+		const kept = this.notes.map(({ place, ...note }): Kept => ({ ...note, version: place.version }));
+		this.areKept = keep(this.keptAs, kept);
 		if (this.areKept) this.unkept.clear();
+	}
+
+	private takeUp({ version, ...note }: Kept): Note {
+		const place = makePlace(this.mix, note.at);
+		// It may be about a mix that this one has taken the place of.
+		return { ...note, place: version === place.version ? place : { ...place, mix: 0, version } };
 	}
 }
 
-/** The notes as text to send: what song and version they are about, then a line for each, with its version if another. */
-export function writeNotes(song: Pick<Song, 'title' | 'version' | 'bars' | 'sections'>, notes: readonly Note[]) {
+/** What a note is about that is written at a moment of a mix. */
+export function makePlace(mix: Mix, at: number): Place {
+	return { mix: mix.number, version: mix.version.name, at, bar: getBarPlace(mix, at) };
+}
+
+/** Where a mix has what a note is about, in seconds: another than its own at the same bar, or at its end. */
+export function findMoment(mix: Mix, { mix: number, at, bar }: Place) {
+	return number === mix.number ? at : clampTime(mix, getTimeAt(mix, bar));
+}
+
+/**
+ * The notes as text to send: what song and mix they are at the times of, then a line for each, with the version it is about,
+ * if another.
+ */
+export function writeNotes({ title }: Pick<Song, 'title'>, mix: Mix, notes: readonly Note[]) {
 	const names = new Set(notes.map((note) => note.name));
 	const from = names.size === 1 && notes[0]?.name ? ` from ${notes[0].name}` : '';
 	const lines = notes.map((note) => {
-		const version = note.version === song.version.name ? '' : `, ${note.version}`;
-		const who = !from && note.name ? `${note.name}: ` : '';
-		return `${formatExactTime(note.at)} (${describeBar(song, getBarAt(song, note.at))}${version}): ${who}${note.text}`;
+		const { at, name, text, isDone } = note;
+		const where = [describeBar(mix, getBarAt(mix, at)), getOtherVersion(note, mix), isDone ? 'done' : ''];
+		const who = !from && name ? `${name}: ` : '';
+		return `${formatExactTime(at)} (${where.filter(Boolean).join(', ')}): ${who}${text}`;
 	});
-	return [`${song.title}, ${song.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
+	return [`${title}, ${mix.version.name}: ${countNotes(notes.length)}${from}`, '', ...lines].join('\n');
 }
 
-/** Who wrote a note, if they said, and what version it is about, if another. */
-export function describeWriter({ name, version }: Note, song: Pick<Song, 'version'>) {
-	return [name, version === song.version.name ? '' : version].filter(Boolean).join(' · ');
+/** Who wrote a note, if they said, and what version it is about, if another than the one that plays. */
+export function describeWriter(note: Note, mix: Mix) {
+	return [note.name, getOtherVersion(note, mix)].filter(Boolean).join(' · ');
+}
+
+function getOtherVersion({ place }: Note, mix: Mix) {
+	return place.mix === mix.number ? '' : place.version;
 }
 
 export function countNotes(count: number) {
 	return count === 1 ? '1 note' : `${count} notes`;
 }
 
-/** All of a note that shows: two with the same look alike. */
-export function getLook({ id, at, text, name, version, isOthers = false }: Note) {
-	return JSON.stringify([id, at, text, name, version, isOthers]);
+/** All of a note that shows while a mix plays: two with the same look alike. */
+export function getLook({ id, at, text, name, place, isDone = false, isOthers = false }: Note) {
+	return JSON.stringify([id, at, text, name, place.mix, place.version, isDone, isOthers]);
 }
 
-/** Puts notes, or what is where they were, in the song's order. */
-export function sort<T extends Pick<Note, 'at' | 'made'>>(notes: T[]) {
-	return notes.sort((a, b) => a.at - b.at || a.made - b.made);
+/** Puts notes, or what is where they were, in the song's order, also those at bars that the mix ends before. */
+export function sort<T extends Pick<Note, 'at' | 'place' | 'made'>>(notes: T[]) {
+	return notes.sort((a, b) => compare(a.at, b.at) || compare(a.place.bar, b.place.bar) || a.made - b.made);
 }
 
-export function isNote(value: unknown): value is Note {
-	const note = value as Note | null;
+/** Which of two places in a song is first. The same bar's in two mixes may differ by a rounding error. */
+function compare(a: number, b: number) {
+	return Math.round(a * 1000) - Math.round(b * 1000);
+}
+
+function isKept(value: unknown): value is Kept {
+	const note = value as Kept | null;
+	return hasWords(note) && isMoment(note?.at) && typeof note?.version === 'string';
+}
+
+/** Whether something that the browser kept has what a note says. */
+export function hasWords(value: unknown) {
+	const note = value as Note | null | undefined;
 	return (
 		typeof note?.id === 'string' &&
-		Number.isFinite(note.at) &&
-		note.at >= 0 &&
 		typeof note.text === 'string' &&
 		typeof note.name === 'string' &&
-		typeof note.version === 'string' &&
 		typeof note.made === 'number'
 	);
+}
+
+/** Whether something that the browser kept is what a note is about. */
+export function isPlace(value: unknown): value is Place {
+	const place = value as Place | null | undefined;
+	return (
+		Number.isInteger(place?.mix) &&
+		typeof place?.version === 'string' &&
+		isMoment(place.at) &&
+		Number.isFinite(place.bar)
+	);
+}
+
+function isMoment(value: unknown) {
+	return Number.isFinite(value) && Number(value) >= 0;
 }

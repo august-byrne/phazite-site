@@ -7,18 +7,11 @@ import type { Song } from '../../src/listen/song';
 import icon from '../../src/generated/logo.svg?url';
 import { site } from '../src/site';
 
-const song: Song = {
-	id: '',
-	title: '',
-	version: { name: '', date: '2026-01-01' },
-	seconds: 1,
-	bars: [0, 1],
-	sections: [],
-	waveform: '',
-};
+const mix = { number: 1, sound: '', version: { name: '', date: '2026-01-01' }, seconds: 1, bars: [0, 1] };
+const song: Song = { id: '', title: '', mixes: [{ ...mix, sections: [], waveform: '' }] };
 ---
 
-<ListeningPage song={song} sound="" home={site} icon={icon}>
+<ListeningPage song={song} home={site} icon={icon}>
 	<Fragment slot="head">
 		{/* For the picture that a chat shows of a link. */}
 		<meta property="og:title" content="" />

@@ -2,13 +2,12 @@
 // The pages people see: a link's song, to hear and to leave notes on, a form to report it, and what is there where a
 // link has ended. `npm run build` makes them (pages/), and here a song is written into its page as it is sent.
 
+import { formatDay } from '../../src/listen/song.ts';
 import { answerPage } from './answers.ts';
 import type { ShownSong } from './link.ts';
 import type { Reason } from './refusal.ts';
 
 type Page = 'song' | 'report' | 'reported' | 'gone' | 'trouble';
-
-const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 
 /** What a page says of why something can't be done, where that isn't the server's fault. */
 const words: Partial<Record<Reason, string>> = {
@@ -20,21 +19,33 @@ const words: Partial<Record<Reason, string>> = {
 	too_big: 'Your report is too long. Go back and shorten it.',
 };
 
+/** A link's song as JSON, as the listening page's scripts read it (Song, src/listen/song.ts). */
+export function writeSong(id: string, { title, ends, newest, others }: ShownSong) {
+	const facts = JSON.stringify({ id, address: `/api/v1/links/${id}`, ends, title });
+	const written = [newest, ...others].map(({ rest, ...mix }) => {
+		const facts = JSON.stringify({ ...mix, sound: getSoundAddress(id, mix.number) });
+		return `${facts.slice(0, -1)},${rest.slice(1)}`;
+	});
+	return `${facts.slice(0, -1)},"mixes":[${written.join(',')}]}`;
+}
+
+const getSoundAddress = (id: string, mix: number) => `/s/${id}/${mix}.m4a`;
+
 /** The listening page (src/listen/ListeningPage.astro) with a link's song. */
-export async function showSong(env: Env, id: string, { title, version, seconds, ends, rest }: ShownSong) {
-	// As the page's scripts read it (Song, src/listen/song.ts). The larger part is JSON already.
-	const facts = JSON.stringify({ id, notes: `/api/v1/links/${id}/notes`, title, version, seconds });
-	const data = `${facts.slice(0, -1)},${rest.slice(1)}`;
+export async function showSong(env: Env, id: string, song: ShownSong) {
+	const { title, ends, newest, others } = song;
+	const { number, version } = newest;
+	const data = writeSong(id, song);
 	return fill(env, 'song', 200, (page) =>
-		page
+		(others.length > 0 ? page.on('main', set({ class: 'several' })) : page)
 			.on('title', write(`${title} | Phazite`))
 			.on('meta[name="description"], meta[property="og:description"]', set({ content: `Hear ${title} and leave notes.` }))
 			.on('meta[property="og:title"]', set({ content: title }))
 			.on('#song', write(title))
-			.on('.version', write(`${version.name} · ${day.format(new Date(version.date))}`))
-			.on('#ends', write(day.format(ends)))
+			.on('.version', write(`${version.name} · ${formatDay(version.date)}`))
+			.on('#ends', write(formatDay(ends)))
 			.on('#report', set({ href: `/s/${id}/report` }))
-			.on('audio', set({ src: `/s/${id}/song.m4a` }))
+			.on('audio', set({ src: getSoundAddress(id, number) }))
 			// A script's text ends at the first "</script", whatever it is in.
 			.on('#data', { element: (place) => void place.setInnerContent(data.replaceAll('<', '\\u003c'), { html: true }) })
 	);

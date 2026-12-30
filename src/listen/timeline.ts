@@ -7,7 +7,7 @@ import { followHand } from './hand';
 import { find, isPressedAgain, reducedMotion, setAttribute, setText } from './page';
 import { Picture } from './picture';
 import type { Player } from './player';
-import { countBars, describeBar, formatExactTime, formatTime, getBarAt, getSectionAt, type Song } from './song';
+import { countBars, describeBar, formatExactTime, formatTime, getBarAt, getSectionAt, type Mix } from './song';
 
 /** How long a second of the song is on the strip, in pixels: a whole one for each picture of a screen that shows 60. */
 const perSecond = 60;
@@ -51,9 +51,12 @@ export class Timeline {
 	private readonly strip = new Picture(find('#strip'), () => this.drawAnew());
 	private readonly map = new Picture(find('#map'), () => this.drawAnew());
 	private readonly slider = find<HTMLInputElement>('#place');
-	private readonly levels: Uint8Array;
-	/** How many levels a bar has. */
-	private readonly slices: number;
+
+	/** The mix that shows: the one that plays, since the last show(). */
+	private mix: Mix;
+	/** How loud it is, slice by slice, and how many of those a bar has. */
+	private levels = new Uint8Array();
+	private slices = 1;
 
 	private marks: readonly Mark[] = [];
 	/** Where the note being written goes. */
@@ -78,14 +81,9 @@ export class Timeline {
 	private font = '';
 	private rem = 16;
 
-	constructor(
-		private readonly song: Song,
-		private readonly player: Player
-	) {
-		this.levels = Uint8Array.from(atob(song.waveform), (letter) => letter.charCodeAt(0));
-		this.slices = this.levels.length / countBars(song);
-		this.slider.max = String(countBars(song));
-		find('#whole').textContent = formatTime(song.seconds);
+	constructor(private readonly player: Player) {
+		this.mix = player.mix;
+		this.takeMix();
 
 		this.listenToStrip();
 		this.listenToMap();
@@ -97,7 +95,9 @@ export class Timeline {
 
 	/** Shows the song where it is now: with each frame while it plays. */
 	show() {
-		const { player, song } = this;
+		const { player } = this;
+		if (this.mix !== player.mix) this.takeMix();
+		const { mix } = this;
 		const { seconds, speed } = player;
 		const now = getFrameTime();
 		const shown = this.getShown(now);
@@ -110,7 +110,7 @@ export class Timeline {
 			// 40 ms. The strip goes softly over all that, up to the song's end, as if pulled by a spring that doesn't swing.
 			const by = (this.pace - speed + pull * off) * passed;
 			const left = Math.exp(-pull * passed);
-			this.at = Math.min(seconds + (off + by) * left, Math.max(seconds, song.seconds));
+			this.at = Math.min(seconds + (off + by) * left, Math.max(seconds, mix.seconds));
 			this.pace = speed + (this.pace - speed - pull * by) * left;
 		} else {
 			this.at = seconds;
@@ -118,14 +118,14 @@ export class Timeline {
 			this.pace = speed;
 		}
 
-		const bar = getBarAt(song, this.at);
+		const bar = getBarAt(mix, this.at);
 		const time = formatExactTime(this.at);
 		setText(find('#bar'), `Bar ${bar}`);
-		setText(find('#section'), getSectionAt(song, bar)?.name ?? '');
+		setText(find('#section'), getSectionAt(mix, bar)?.name ?? '');
 		setText(find('#time'), time);
 		this.slider.value = String(bar);
 		// What a screen reader says of it changes only with the bar while the song plays.
-		const place = describeBar(song, bar);
+		const place = describeBar(mix, bar);
 		setAttribute(this.slider, 'aria-valuetext', player.isPlaying ? place : `${time}, ${place}`);
 
 		this.draw();
@@ -139,6 +139,21 @@ export class Timeline {
 		// With what else moves meanwhile.
 		cancelAnimationFrame(this.frame);
 		this.frame = requestAnimationFrame(() => this.draw());
+	}
+
+	/** Shows the mix that plays now, where that is, and at once: what the strip was on its way to was in another. */
+	private takeMix() {
+		const { mix, seconds } = this.player;
+		this.mix = mix;
+		this.levels = Uint8Array.from(atob(mix.waveform), (letter) => letter.charCodeAt(0));
+		this.slices = this.levels.length / countBars(mix);
+		this.slider.max = String(countBars(mix));
+		find('#whole').textContent = formatTime(mix.seconds);
+		this.at = seconds;
+		this.pace = 0;
+		this.lag = 0;
+		this.shownAt = getFrameTime();
+		this.mapped = undefined;
 	}
 
 	//==============================================================================
@@ -181,7 +196,7 @@ export class Timeline {
 		// The arrow keys go on from where it was pressed, but a listener who writes goes on writing.
 		canvas.addEventListener('mousedown', (event) => {
 			event.preventDefault();
-			if (document.activeElement?.matches('input:not(#place), textarea')) return;
+			if (document.activeElement?.matches('input:not(#place, [name="mix"]), textarea')) return;
 			slider.focus({ preventScroll: true });
 			// Which shows once a key is used, not with a tap.
 			slider.classList.add('pressed');
@@ -271,11 +286,11 @@ export class Timeline {
 
 	/** On the map the song goes where the finger is. */
 	private listenToMap() {
-		const { player, song } = this;
+		const { player } = this;
 		const { canvas } = this.map;
 		const toTime = (event: PointerEvent) => {
 			const box = canvas.getBoundingClientRect();
-			return ((event.clientX - box.left) / box.width) * song.seconds;
+			return ((event.clientX - box.left) / box.width) * player.mix.seconds;
 		};
 		const goTo = (at: number) => {
 			player.goTo(at);
@@ -300,19 +315,20 @@ export class Timeline {
 
 	/** The arrow keys go a bar on or back from what shows, with Shift a tenth of a second, Page Up and Page Down a section. */
 	private listenToSlider() {
-		const { song, player, slider } = this;
+		const { player, slider } = this;
 		const go = (seconds: number) => {
 			this.onTake('along');
 			player.goTo(seconds);
 		};
-		const goToBar = (bar: number) => go(song.bars[bar - 1] ?? 0);
+		const goToBar = (bar: number) => go(this.mix.bars[bar - 1] ?? 0);
 		slider.addEventListener('input', () => goToBar(Number(slider.value)));
 		slider.addEventListener('keydown', (event) => {
-			const bar = getBarAt(song, this.at);
+			const { mix } = this;
+			const bar = getBarAt(mix, this.at);
 			const isOn = event.key === 'ArrowRight' || event.key === 'ArrowUp';
 			if (event.shiftKey && event.key.startsWith('Arrow')) go(this.at + (isOn ? 0.1 : -0.1));
-			else if (event.key === 'PageDown') goToBar(song.sections.find((section) => section.bar > bar)?.bar ?? countBars(song));
-			else if (event.key === 'PageUp') goToBar(song.sections.findLast((section) => section.bar < bar)?.bar ?? 1);
+			else if (event.key === 'PageDown') goToBar(mix.sections.find((section) => section.bar > bar)?.bar ?? countBars(mix));
+			else if (event.key === 'PageUp') goToBar(mix.sections.findLast((section) => section.bar < bar)?.bar ?? 1);
 			// The slider stays at its first bar and tells no one, but the song may have to go back to where that starts.
 			else if (bar === 1 && ['ArrowLeft', 'ArrowDown', 'Home'].includes(event.key)) goToBar(1);
 			else return;
@@ -342,9 +358,9 @@ export class Timeline {
 	 * a bar at a time while the song plays, or half its width in a longer one, and the pointer goes through that.
 	 */
 	private getMiddle(shown: number) {
-		const { at, player, song } = this;
+		const { at, mix, player } = this;
 		if (!reducedMotion.matches || !player.isPlaying || player.isHeld) return shown;
-		const start = song.bars[getBarAt(song, at) - 1] ?? 0;
+		const start = mix.bars[getBarAt(mix, at) - 1] ?? 0;
 		const half = this.strip.width / 2 / perSecond;
 		return start + Math.max(Math.floor((at - start) / half), 0) * half;
 	}
@@ -367,17 +383,17 @@ export class Timeline {
 	}
 
 	private drawStrip(shown: number) {
-		const { strip, song, rem } = this;
+		const { mix, rem, strip } = this;
 		if (!strip.begin()) return;
 		const { context, width, height } = strip;
 		const middle = this.getMiddle(shown);
 		// All of it moves by the screen's own pixels, together.
 		const toX = (at: number) => strip.snap(width / 2) + strip.snap(at * perSecond) - strip.snap(middle * perSecond);
 		const pointer = toX(shown);
-		const first = getBarAt(song, middle - width / 2 / perSecond);
-		const last = getBarAt(song, middle + width / 2 / perSecond);
+		const first = getBarAt(mix, middle - width / 2 / perSecond);
+		const last = getBarAt(mix, middle + width / 2 / perSecond);
 		// From the top: the sections' names, the sound, and a row with the notes and the bars' numbers.
-		const top = song.sections.length > 0 ? 1.5 * rem : 0;
+		const top = mix.sections.length > 0 ? 1.5 * rem : 0;
 		const foot = height - 1.875 * rem;
 		this.targets = [];
 
@@ -387,7 +403,7 @@ export class Timeline {
 			this.drawNumber(bar, toX, foot);
 		}
 		context.font = `600 ${0.8125 * rem}px ${this.font}`;
-		song.sections.forEach((_, index) => this.drawSection(index, toX, top));
+		mix.sections.forEach((_, index) => this.drawSection(index, toX, top));
 		this.drawMarks(toX, top, foot);
 
 		context.fillStyle = this.getColour('text-bright');
@@ -397,10 +413,10 @@ export class Timeline {
 
 	/** Draws how loud a bar is, slice by slice, paler where it is still to come. */
 	private drawWave(bar: number, toX: (at: number) => number, pointer: number, top: number, bottom: number) {
-		const { strip, song, slices } = this;
+		const { mix, slices, strip } = this;
 		const { context } = strip;
-		const start = song.bars[bar - 1] ?? 0;
-		const length = ((song.bars[bar] ?? start) - start) / slices;
+		const start = mix.bars[bar - 1] ?? 0;
+		const length = ((mix.bars[bar] ?? start) - start) / slices;
 		const thick = Math.max(strip.snap(length * perSecond * 0.66), 1);
 		context.fillStyle = this.getColour(bar);
 		for (const isAhead of [false, true]) {
@@ -419,10 +435,10 @@ export class Timeline {
 
 	/** Draws where a bar starts, with its number, if there is room for that. */
 	private drawNumber(bar: number, toX: (at: number) => number, foot: number) {
-		const { rem, song } = this;
+		const { mix, rem } = this;
 		const { context, height } = this.strip;
-		const at = song.bars[bar - 1] ?? 0;
-		const next = song.bars[bar] ?? at;
+		const at = mix.bars[bar - 1] ?? 0;
+		const next = mix.bars[bar] ?? at;
 		const left = toX(at);
 		this.targets.push({ left, right: toX(next), top: foot, bottom: height, at });
 		// Every one, or every 2nd, 4th, and so on. Bars as long as each other may differ by a rounding error.
@@ -436,13 +452,13 @@ export class Timeline {
 
 	/** Draws a section's name on a tag at its start, or, once that is out of view, at the edge, and a line over all of it. */
 	private drawSection(index: number, toX: (at: number) => number, height: number) {
-		const { rem, song } = this;
+		const { mix, rem } = this;
 		const { context, width } = this.strip;
-		const { bar, name } = song.sections[index] as Song['sections'][number];
-		const next = song.sections[index + 1]?.bar ?? countBars(song) + 1;
-		const at = song.bars[bar - 1] ?? 0;
+		const { bar, name } = mix.sections[index] as Mix['sections'][number];
+		const next = mix.sections[index + 1]?.bar ?? countBars(mix) + 1;
+		const at = mix.bars[bar - 1] ?? 0;
 		const left = Math.max(toX(at), 0);
-		const right = Math.min(toX(song.bars[next - 1] ?? at), width);
+		const right = Math.min(toX(mix.bars[next - 1] ?? at), width);
 		if (right <= left) return;
 
 		const tag = Math.min(context.measureText(name).width + rem, right - left);
@@ -506,8 +522,8 @@ export class Timeline {
 
 	/** Draws the whole song, with a frame around what the strip shows of it, if that is elsewhere now. */
 	private drawMap() {
-		const { map, rem, slices, song } = this;
-		const toX = (at: number) => (at / song.seconds) * map.width;
+		const { map, mix, rem, slices } = this;
+		const toX = (at: number) => (at / mix.seconds) * map.width;
 		const place = map.snap(toX(this.at));
 		if (place === this.mapped) return;
 		this.mapped = place;
@@ -515,13 +531,13 @@ export class Timeline {
 		const { context, width, height } = map;
 		const pitch = 3;
 		const middle = height / 2;
-		for (let x = 0; x < toX(song.bars.at(-1) ?? 0); x += pitch) {
-			const at = (x / width) * song.seconds;
-			const bar = getBarAt(song, at);
-			const start = song.bars[bar - 1] ?? 0;
-			const length = ((song.bars[bar] ?? start) - start) / slices;
+		for (let x = 0; x < toX(mix.bars.at(-1) ?? 0); x += pitch) {
+			const at = (x / width) * mix.seconds;
+			const bar = getBarAt(mix, at);
+			const start = mix.bars[bar - 1] ?? 0;
+			const length = ((mix.bars[bar] ?? start) - start) / slices;
 			const slice = (bar - 1) * slices + Math.floor((at - start) / length);
-			const count = Math.ceil(((pitch / width) * song.seconds) / length);
+			const count = Math.ceil(((pitch / width) * mix.seconds) / length);
 			const level = Math.max(...this.levels.subarray(slice, slice + count), 0) / 255;
 			context.fillStyle = this.getColour(bar);
 			context.globalAlpha = x < place ? 1 : ahead;
@@ -550,7 +566,7 @@ export class Timeline {
 
 	/** A bar's colour, which is its section's, or one of the page's. */
 	private getColour(of: number | string) {
-		const name = typeof of === 'string' ? `--pz-${of}` : `--section-${getSectionAt(this.song, of)?.colour ?? 'skyBlue'}`;
+		const name = typeof of === 'string' ? `--pz-${of}` : `--section-${getSectionAt(this.mix, of)?.colour ?? 'skyBlue'}`;
 		return this.colours.get(name) ?? '';
 	}
 

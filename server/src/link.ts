@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// One link: the song on it and the listeners' notes, in a small database of its own. It ends by itself, on its day, and
-// then nothing is left of it. The sound is a file in the bucket.
+// One link: the mixes of a song on it and the listeners' notes, in a small database of its own. Each mix ends by itself,
+// on its day, and the link with its last one: then nothing is left of it. Their sounds are files in the bucket.
 
 import { retryable } from 'cloudflare:durable-objects';
 import { DurableObject } from 'cloudflare:workers';
+import { getBarPlace } from '../../src/listen/song.ts';
 import { limits } from './limits.ts';
+import { LinkNotes, type NoteRow, type Place, toNote } from './link-notes.ts';
+import { steps } from './link-tables.ts';
 import type { SentNote } from './note.ts';
 import type { Reason } from './refusal.ts';
 import type { SharedSong, Sound } from './song.ts';
 import { hasTables, prepareTables } from './tables.ts';
 
-/** What a link begins with. Its owner is who has the key with this SHA-256. */
-export interface NewLink {
-	id: string;
-	owner: string;
+/** What a mix begins with. */
+export interface NewMix {
 	song: SharedSong;
 	sound: Sound;
+	/** The name its file is to have in the bucket, which no other mix has. */
+	place: string;
 	made: number;
+	/** Its sound has until then to arrive. */
+	until: number;
 	ends: number;
 }
 
@@ -25,23 +30,23 @@ export interface StoredSound extends Sound {
 	place: string;
 }
 
-/** A link's song as the page shows it, but for its larger part, which is written out as JSON already. */
-export interface ShownSong extends Pick<SharedSong, 'title' | 'version' | 'seconds'> {
+/** A link's song as the page shows it, with the mixes that are heard. */
+export interface ShownSong {
+	title: string;
 	ends: number;
+	newest: ShownMix;
+	/** From the newest of them on. */
+	others: ShownMix[];
+}
+
+/** A mix as the page shows it, but for its larger part, which is written out as JSON already. */
+export interface ShownMix extends Pick<SharedSong, 'version' | 'seconds'> {
+	number: number;
 	rest: string;
 }
 
-export interface Note extends SentNote {
-	id: string;
-	/** When it was written, in milliseconds. */
-	made: number;
-	/** Whether whoever asks wrote it. */
-	isMine: boolean;
-}
-
-type Row = {
-	id: string;
-	owner: string;
+type Mix = {
+	number: number;
 	title: string;
 	version: string;
 	date: string;
@@ -50,63 +55,38 @@ type Row = {
 	sha256: string;
 	place: string;
 	made: number;
+	/** Its sound has until then to arrive. */
+	until: number;
 	ends: number;
+	/** When the desk gave it its place. Until then nobody hears of it. */
+	booked: number | null;
 	/** When all of its sound was here. */
 	ready: number | null;
-	/** When it was taken down, if something of it is still to go. */
+	/** When it went, if something of it is still to go. */
 	over: number | null;
-	/** How often its notes changed. */
-	changes: number;
+	/** How much is said of it, in bytes. */
+	size: number;
 };
-/** All of that. The larger part of the song only its page needs. */
-const facts = 'id, owner, title, version, date, seconds, bytes, sha256, place, made, ends, ready, over, changes';
+/** All of that. The larger part of a mix only its page needs. */
+const facts = `number, title, version, date, seconds, bytes, sha256, place, made, until, ends, booked, ready, over,
+	octet_length(rest) AS size`;
 
-type NoteRow = SentNote & { id: string; writer: string; made: number };
-
-const steps = [
-	`CREATE TABLE link (
-		one INTEGER PRIMARY KEY CHECK (one = 1),
-		id TEXT NOT NULL,
-		owner TEXT NOT NULL,
-		title TEXT NOT NULL,
-		version TEXT NOT NULL,
-		date TEXT NOT NULL,
-		seconds REAL NOT NULL,
-		bytes INTEGER NOT NULL,
-		sha256 TEXT NOT NULL,
-		place TEXT NOT NULL,
-		made INTEGER NOT NULL,
-		ends INTEGER NOT NULL,
-		ready INTEGER,
-		over INTEGER,
-		changes INTEGER NOT NULL DEFAULT 0,
-		-- The last, as what stands behind something so large is slower to reach.
-		rest TEXT NOT NULL
-	);
-	CREATE TABLE notes (
-		id TEXT PRIMARY KEY,
-		writer TEXT NOT NULL,
-		at REAL NOT NULL,
-		text TEXT NOT NULL,
-		name TEXT NOT NULL,
-		made INTEGER NOT NULL
-	) WITHOUT ROWID;`,
-];
+type LinkRow = { id: string; owner: string; last: number; changes: number };
 
 const tenMinutes = 10 * 60_000;
 const hour = 60 * 60_000;
 
 export class Link extends DurableObject<Env> {
-	/** Its notes, once they were read. */
-	private kept: Map<string, NoteRow> | undefined;
-	/** While it is asked for a place at the desk. */
-	private booking: Promise<Reason | undefined> | undefined;
+	private readonly notes = new LinkNotes(() => this.sql);
+	/** The last of what it does to its mixes. */
+	private work: Promise<unknown> = Promise.resolve();
 
 	static {
 		// Asked twice, each does what it does once.
-		const { begin, beginSound, finishSound, getState, getSound, getSong, getNotes, putNote, removeNote, end } =
-			this.prototype;
-		retryable(begin, beginSound, finishSound, getState, getSound, getSong, getNotes, putNote, removeNote, end);
+		const { begin, addMix, beginSound, finishSound, getState, getSound, getSong, end } = this.prototype;
+		retryable(begin, addMix, beginSound, finishSound, getState, getSound, getSong, end);
+		const { getNotes, putNote, removeNote, tickNote } = this.prototype;
+		retryable(getNotes, putNote, removeNote, tickNote);
 	}
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -115,178 +95,305 @@ export class Link extends DurableObject<Env> {
 		if (hasTables(ctx.storage)) prepareTables(ctx.storage, steps);
 	}
 
-	/** Begins the link, if the desk has a place for it. Its sound has until then to arrive. The link is there before its
-	place is taken: whatever breaks off in between, its end gives the place back. */
-	async begin(link: NewLink, place: string, until: number, address: string, most: number) {
-		// Asked twice at once, it says the same to both: one that is refused would undo the other.
-		this.booking ??= this.takePlace(link, place, until, address, most);
-		try {
-			return await this.booking;
-		} finally {
-			this.booking = undefined;
-		}
-	}
-
-	private async takePlace(link: NewLink, place: string, until: number, address: string, most: number) {
-		const { id, owner, song, sound, made, ends } = link;
-		const { title, version, seconds, ...rest } = song;
-		prepareTables(this.ctx.storage, steps);
-		this.sql.exec(
-			`INSERT OR REPLACE INTO link
-			(one, id, owner, title, version, date, seconds, bytes, sha256, place, made, ends, rest)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			...[id, owner, title, version.name, version.date, seconds, sound.bytes, sound.sha256, place, made, ends],
-			JSON.stringify(rest)
-		);
-		await this.ctx.storage.setAlarm(until);
-		const booked = { id, owner, title, version: version.name, bytes: sound.bytes, made, ends };
-		const refused = await this.desk.book(booked, address, most);
-		if (refused) await this.ctx.storage.deleteAll();
-		return refused;
-	}
-
 	//==============================================================================
-	// Its sound.
+	// Its mixes.
 
-	/** Says which sound is to arrive, and whether it is here already. */
-	beginSound(owner: string) {
+	/** Begins the link with its first mix, if the desk has a place for it. Its owner is who has the key with this SHA-256.
+	Says the mix's number. */
+	async begin(id: string, owner: string, mix: NewMix, address: string, most: number) {
+		return this.inTurn(() => {
+			prepareTables(this.ctx.storage, steps);
+			this.sql.exec('INSERT OR IGNORE INTO link (one, id, owner) VALUES (1, ?, ?)', id, owner);
+			return this.takePlace({ id, owner }, mix, address, most);
+		});
+	}
+
+	/** Adds one more mix, for the link's owner, if the desk has a place for it. Says its number. */
+	async addMix(owner: string, mix: NewMix, address: string, most: number) {
+		return this.inTurn(async () => {
+			const link = this.readOwn(owner);
+			return typeof link === 'string' ? link : this.takePlace(link, mix, address, most);
+		});
+	}
+
+	/** The mix is there before its place is taken: whatever breaks off in between, its end gives the place back. */
+	private async takePlace(
+		{ id, owner }: Pick<LinkRow, 'id' | 'owner'>,
+		{ song, sound, place, made, until, ends }: NewMix,
+		address: string,
+		most: number
+	) {
+		const { title, version, seconds, ...rest } = song;
+		// Asked twice, as after an answer that got lost, it is the same mix.
+		if (!this.readMixes().some((mix) => mix.place === place))
+			this.ctx.storage.transactionSync(() => {
+				this.sql.exec('UPDATE link SET last = last + 1');
+				this.sql.exec(
+					`INSERT INTO mixes (number, title, version, date, seconds, bytes, sha256, place, made, until, ends, rest)
+					VALUES ((SELECT last FROM link), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					...[title, version.name, version.date, seconds, sound.bytes, sound.sha256, place, made, until, ends],
+					JSON.stringify(rest)
+				);
+			});
+		const mix = this.readMixes().find((mix) => mix.place === place);
+		if (!mix || mix.over !== null) return 'not_found' satisfies Reason;
+		await this.setClock();
+		const { number } = mix;
+		const booked = { link: id, number, owner, title, version: version.name, bytes: sound.bytes, made, ends };
+		const refused = await this.desk.book(booked, address, most);
+		if (refused) {
+			this.sql.exec('DELETE FROM mixes WHERE number = ?', number);
+			if (this.readMixes().length === 0) await this.forget();
+			return refused;
+		}
+		this.sql.exec('UPDATE mixes SET booked = ? WHERE number = ?', Date.now(), number);
+		// Whatever becomes of one that it takes the place of, it is there itself.
+		await this.settle().catch(console.error);
+		return number;
+	}
+
+	/** Says which sound is to arrive for a mix, and whether it is here already. */
+	beginSound(owner: string, number: number) {
 		const link = this.readOwn(owner);
 		if (typeof link === 'string') return link;
-		const { bytes, sha256, place, seconds, ends, ready } = link;
+		const mix = this.readLiving().find((mix) => mix.number === number);
+		if (!mix) return 'not_found' satisfies Reason;
+		const { bytes, sha256, place, seconds, ends, ready } = mix;
 		return { bytes, sha256, place, seconds, ends, isHere: ready !== null };
 	}
 
-	/** The sound is here, and listeners can open the link. Says whether there still is one. */
-	async finishSound() {
-		const link = this.read();
-		if (!link || link.over !== null) return false;
-		this.sql.exec('UPDATE link SET ready = ?', Date.now());
-		await this.ctx.storage.setAlarm(link.ends);
-		return true;
+	/** A mix's sound is here, and listeners hear it. Says whether there still is such a mix. */
+	async finishSound(number: number) {
+		return this.inTurn(async () => {
+			const mix = this.readMixes().find((mix) => mix.number === number);
+			if (!mix || mix.over !== null) return false;
+			if (mix.ready === null)
+				this.change(() => this.sql.exec('UPDATE mixes SET ready = ? WHERE number = ?', Date.now(), number));
+			// It is heard, whatever becomes of those that make room for it.
+			await this.settle().catch(console.error);
+			return true;
+		});
 	}
 
-	/** How it stands with the link, for its owner. */
-	getState(owner: string) {
-		const link = this.readOwn(owner);
-		if (typeof link === 'string') return link;
-		return { isReady: link.ready !== null, ends: link.ends, notes: this.notes.size };
+	/** Takes the link down, or only this mix of it: for its owner, if one is named. */
+	async end(owner?: string, number?: number) {
+		return this.inTurn(async () => {
+			const link = owner === undefined ? this.readLink() : this.readOwn(owner);
+			if (!link) return 'not_found' satisfies Reason;
+			if (typeof link === 'string') return link;
+			const going = this.readMixes().filter((mix) => number === undefined || mix.number === number);
+			// For its owner a mix is gone at once. The server itself sees to it that nothing of it stays.
+			const isGone = owner !== undefined && going.every(({ over }) => over !== null);
+			if (going.length === 0 || isGone) return 'not_found' satisfies Reason;
+			await this.settle(going);
+			return undefined;
+		});
 	}
 
-	/** Where the sound is, for a listener. */
-	getSound(): StoredSound | Reason {
-		const link = this.readOpen();
-		return link ? { place: link.place, bytes: link.bytes, sha256: link.sha256 } : 'not_found';
+	/** A mix's day has come, or its sound never came, or something of one couldn't go before. Where this fails, Cloudflare
+	rings once more soon. */
+	override async alarm() {
+		await this.inTurn(async () => {
+			if (!this.readLink() || (await this.settle())) return;
+			throw new Error('The clock couldn’t be set for the mixes that are left.');
+		});
+	}
+
+	/** Lets go of these mixes and of those that are due: at once for everyone who opens the link, and what can't go now goes
+	in ten minutes. If a mix's sound never arrived, it may be on its way still, and its request may break off once it is
+	stored: something of the mix stays for an hour, to delete that too. Says whether the clock is set for what is left. */
+	private async settle(going: Mix[] = []) {
+		const now = Date.now();
+		const mixes = this.readMixes();
+		const numbers = new Set([...going, ...findDue(mixes, now)].map(({ number }) => number));
+		const leaving = mixes.filter(({ number, over }) => over !== null || numbers.has(number));
+		let isWritten = true;
+		if (leaving.length > 0) {
+			try {
+				const isNew = leaving.filter(({ over }) => over === null);
+				if (isNew.length > 0)
+					this.change(() => {
+						for (const { number } of isNew)
+							this.sql.exec("UPDATE mixes SET over = ?, rest = '' WHERE number = ?", now, number);
+					});
+				await this.ctx.storage.setAlarm(now + tenMinutes);
+			} catch (error) {
+				// A database without room takes nothing more, but what is in it can still be deleted.
+				console.error(error);
+				isWritten = false;
+			}
+			await this.env.SONGS.delete(leaving.map(({ place }) => place));
+			const { id } = this.readLink() ?? {};
+			if (id) await this.desk.release(id, leaving.map(({ number }) => number));
+			for (const { number, ready, over } of leaving)
+				if (ready !== null || !isWritten || (over ?? now) + hour <= now)
+					this.sql.exec('DELETE FROM mixes WHERE number = ?', number);
+		}
+		const left = this.readMixes();
+		if (left.length === 0) {
+			await this.forget();
+			return true;
+		}
+		// What people wrote goes with the last mix, though something of that has to stay.
+		if (left.every(({ over }) => over !== null)) {
+			this.sql.exec('DELETE FROM notes');
+			this.notes.forget();
+		}
+		try {
+			await this.setClock();
+			return true;
+		} catch (error) {
+			// If it hasn't rung yet, it rings for one that is gone, and nothing is lost by it.
+			console.error(error);
+			return false;
+		}
+	}
+
+	/** Sees to it that the next that is due isn't forgotten. */
+	private async setClock() {
+		const times = this.readMixes().map(({ ready, over, until, ends }) => {
+			if (over !== null) return over + hour;
+			return ready === null ? until : ends;
+		});
+		await this.ctx.storage.setAlarm(Math.min(...times));
+	}
+
+	private async forget() {
+		this.notes.forget();
+		await this.ctx.storage.deleteAll();
+	}
+
+	/** Does what waits for the desk or the bucket one after the other, so that each finds the mixes as the last one left
+	them. */
+	private inTurn<T>(work: () => Promise<T>) {
+		const done = this.work.then(work);
+		this.work = done.catch(() => {});
+		return done;
 	}
 
 	//==============================================================================
-	// Its song and notes.
+	// What its owner and its listeners get.
 
-	getSong(): ShownSong | Reason {
-		const link = this.readOpen();
-		if (!link) return 'not_found';
-		const { title, version, date, seconds, ends } = link;
-		const { rest } = this.sql.exec<{ rest: string }>('SELECT rest FROM link').one();
-		return { title, version: { name: version, date }, seconds, ends, rest };
+	/** How it stands with the link and each of its mixes, the newest first, for its owner. */
+	getState(owner: string) {
+		const link = this.readOwn(owner);
+		if (typeof link === 'string') return link;
+		const mixes = this.readLiving();
+		// One that waits for its sound counts only where there is no other: it may never come.
+		const heard = mixes.filter(({ ready }) => ready !== null);
+		return {
+			ends: getEnd(heard.length > 0 ? heard : mixes),
+			...this.notes.count(),
+			mixes: mixes.map(({ number, title, version, bytes, made, ends, ready }) => ({
+				...{ number, title, version, bytes, made, ends },
+				isReady: ready !== null,
+			})),
+		};
 	}
 
-	/** All the notes, in the song's order, unless whoever asks has them as they are. The tag says which they are. */
-	getNotes(writer: string | undefined, known: string | undefined) {
-		const link = this.readOpen();
-		if (!link) return 'not_found' satisfies Reason;
-		const tag = writer ? `${link.changes}-${writer.slice(0, 8)}` : String(link.changes);
+	getSong(): ShownSong | Reason {
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const show = ({ number, version, date, seconds }: Mix): ShownMix => ({
+			...{ number, version: { name: version, date }, seconds },
+			rest: this.readRest(number),
+		});
+		const [newest, ...others] = heard;
+		return { title: newest.title, ends: getEnd(heard), newest: show(newest), others: others.map(show) };
+	}
+
+	/** Where a mix's sound is, for a listener. */
+	getSound(number: number): StoredSound | Reason {
+		const mix = this.readLiving().find((mix) => mix.number === number);
+		if (!mix || mix.ready === null) return 'not_found';
+		return { place: mix.place, bytes: mix.bytes, sha256: mix.sha256 };
+	}
+
+	/** All the notes, in the song's order, and which mixes are heard, unless whoever asks has them as they are. The tag says
+	which they are. */
+	getNotes(reader: string | undefined, known: string | undefined) {
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const { changes } = this.readLink() ?? {};
+		const tag = reader ? `${changes}-${reader.slice(0, 8)}` : String(changes);
 		if (tag === known) return { tag };
-		const rows = [...this.notes.values()].sort((a, b) => a.at - b.at || a.made - b.made || (a.id < b.id ? -1 : 1));
-		return { tag, notes: rows.map((row) => toNote(row, writer)) };
+		const mixes = heard.map(({ number, title, version, made, ends }) => ({ number, title, version, made, ends }));
+		return { tag, notes: this.notes.list(reader), mixes };
 	}
 
 	/** Adds a note, or changes one of the writer's own. */
-	putNote(writer: string, id: string, { at, text, name }: SentNote) {
-		const link = this.readOpen();
-		if (!link) return 'not_found' satisfies Reason;
-		if (at > link.seconds) return 'bad_request' satisfies Reason;
-		const before = this.notes.get(id);
+	putNote(writer: string, id: string, { mix: number, at, text, name }: SentNote) {
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const before = this.notes.find(id);
 		if (before && before.writer !== writer) return 'not_yours' satisfies Reason;
-		if (!this.hasRoom(writer, before)) return 'too_many' satisfies Reason;
-		const row: NoteRow = { id, writer, at, text, name, made: before?.made ?? Date.now() };
-		this.changeNotes(
-			'INSERT OR REPLACE INTO notes (id, writer, at, text, name, made) VALUES (?, ?, ?, ?, ?, ?)',
-			...[id, writer, at, text, name, row.made]
-		);
-		this.notes.set(id, row);
+		// One that stays where it is does so even if its mix has gone.
+		const stays = before?.at === at && before.mix === (number ?? heard[0].number);
+		const place = stays ? before : this.findPlace(heard, number, at);
+		if (!place) return 'bad_request' satisfies Reason;
+		const { mix, version, bar } = place;
+		// Whoever ticked it off had read this.
+		const isRead = before?.mix === mix && before.at === place.at && before.text === text;
+		// Asked for twice, as after an answer that got lost, there is nothing new in it.
+		if (isRead && before.name === name) return toNote(before, writer);
+		if (!this.hasRoom() || !(before || this.notes.hasRoomFor(writer))) return 'too_many' satisfies Reason;
+		const done = isRead ? before.done : null;
+		const row = { id, writer, mix, version, at: place.at, bar, text, name, made: before?.made ?? Date.now(), done };
+		this.change(() => this.notes.write(row));
 		return toNote(row, writer);
 	}
 
 	/** Takes a note away, which its writer and the link's owner may. One that isn't there is gone already. */
 	removeNote(who: string, id: string) {
-		const link = this.readOpen();
-		if (!link) return 'not_found' satisfies Reason;
-		const note = this.notes.get(id);
+		const owner = this.readLink()?.owner;
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const note = this.notes.find(id);
 		if (!note) return undefined;
-		if (who !== note.writer && who !== link.owner) return 'not_yours' satisfies Reason;
-		this.changeNotes('DELETE FROM notes WHERE id = ?', id);
-		this.notes.delete(id);
+		if (who !== note.writer && who !== owner) return 'not_yours' satisfies Reason;
+		this.change(() => this.notes.remove(id));
 		return undefined;
 	}
 
-	/** The notes, by their IDs. They are read from the database once and kept in memory while someone asks for them: all
-	links together may read only so much in a day. */
-	private get notes() {
-		if (!this.kept) {
-			const rows = this.sql.exec<NoteRow>('SELECT id, writer, at, text, name, made FROM notes').toArray();
-			this.kept = new Map(rows.map((row) => [row.id, row]));
-		}
-		return this.kept;
-	}
-
-	private hasRoom(writer: string, before: NoteRow | undefined) {
-		if (this.sql.databaseSize > limits.linkBytes) return false;
-		if (before) return true;
-		const own = this.notes.values().reduce((count, note) => count + (note.writer === writer ? 1 : 0), 0);
-		return this.notes.size < limits.notesPerLink && own < limits.notesPerWriter;
-	}
-
-	private changeNotes(query: string, ...values: SqlStorageValue[]) {
-		this.ctx.storage.transactionSync(() => {
-			this.sql.exec(query, ...values);
-			this.sql.exec('UPDATE link SET changes = changes + 1');
-		});
-	}
-
-	//==============================================================================
-	// Its end.
-
-	/** Takes the link down, for its owner if one is named. */
-	async end(owner?: string) {
-		const link = owner === undefined ? this.read() : this.readOwn(owner);
-		if (!link) return 'not_found' satisfies Reason;
+	/** Ticks a note off, or takes its tick away, for the link's owner. */
+	tickNote(owner: string, id: string, isDone: boolean) {
+		const link = this.readOwn(owner);
 		if (typeof link === 'string') return link;
-		await this.clear(link);
-		return undefined;
+		const note = this.notes.find(id);
+		if (!note) return 'not_found' satisfies Reason;
+		if ((note.done !== null) === isDone) return toNote(note, owner);
+		const row: NoteRow = { ...note, done: isDone ? Date.now() : null };
+		this.change(() => this.notes.write(row));
+		return toNote(row, owner);
 	}
 
-	/** Its day has come, or its sound never came, or something of it couldn't go before. */
-	override async alarm() {
-		const link = this.read();
-		if (link) await this.clear(link);
+	/** Where a moment in a mix is. If the mix isn't there anymore, as it may go while someone writes, it is the same moment
+	in the newest: nobody's words are lost for that. */
+	private findPlace(heard: [Mix, ...Mix[]], number: number | undefined, time: number): Place | undefined {
+		const named = heard.find((mix) => mix.number === (number ?? heard[0].number));
+		if (named && time > named.seconds) return undefined;
+		const mix = named ?? heard[0];
+		const at = Math.min(time, mix.seconds);
+		return { mix: mix.number, version: mix.version, at, bar: getBarPlace(JSON.parse(this.readRest(mix.number)), at) };
 	}
 
-	/** Lets go of all the link has: at once for everyone who opens it, and what can't go now goes in ten minutes. If its
-	sound never arrived, it may be on its way still, and its request may break off once it is stored: the link stays for an
-	hour, to delete that too. */
-	private async clear({ id, place, ready, over }: Row) {
-		const now = Date.now();
-		let last = ready === null ? (over ?? now) + hour : now;
+	/** Whether there is room for more in the notes, beside what is said of the mixes. */
+	private hasRoom() {
+		const taken = this.readMixes().reduce((sum, { size }) => sum + size, 0);
+		return this.sql.databaseSize - taken <= limits.notesBytes;
+	}
+
+	/** Changes what listeners get, whole or not at all, and says to those who have it that there is something new. */
+	private change(work: () => void) {
 		try {
-			this.sql.exec('UPDATE link SET over = coalesce(over, ?)', now);
-			await this.ctx.storage.setAlarm(Math.max(last, now + tenMinutes));
+			this.ctx.storage.transactionSync(() => {
+				work();
+				this.sql.exec('UPDATE link SET changes = changes + 1');
+			});
 		} catch (error) {
-			// A database without room takes nothing more, but it can still be deleted.
-			console.error(error);
-			last = now;
+			this.notes.forget();
+			throw error;
 		}
-		await this.env.SONGS.delete(place);
-		await this.desk.release(id);
-		if (last <= now) await this.ctx.storage.deleteAll();
 	}
 
 	//==============================================================================
@@ -299,25 +406,65 @@ export class Link extends DurableObject<Env> {
 		return this.env.DESK.getByName('desk');
 	}
 
-	private read() {
+	private readLink() {
 		if (!hasTables(this.ctx.storage)) return undefined;
-		return this.sql.exec<Row>(`SELECT ${facts} FROM link`).toArray()[0];
+		return this.sql.exec<LinkRow>('SELECT id, owner, last, changes FROM link').toArray()[0];
 	}
 
-	/** The link, if a listener can open it. */
-	private readOpen() {
-		const link = this.read();
-		return link && link.ready !== null && link.over === null && Date.now() < link.ends ? link : undefined;
-	}
-
-	/** The link, if it is this owner's, or why not. */
+	/** The link, if it is this owner's, or why not. It is over once none of its mixes is heard or on its way. */
 	private readOwn(owner: string) {
-		const link = this.read();
-		if (!link || link.over !== null) return 'not_found' satisfies Reason;
+		const link = this.readLink();
+		if (!link || this.readLiving().length === 0) return 'not_found' satisfies Reason;
 		return link.owner === owner ? link : ('not_yours' satisfies Reason);
+	}
+
+	/** Its mixes, the newest first, and those of which something is still to go. */
+	private readMixes() {
+		if (!hasTables(this.ctx.storage)) return [];
+		return this.sql.exec<Mix>(`SELECT ${facts} FROM mixes ORDER BY number DESC`).toArray();
+	}
+
+	/** Those that are heard or on their way. */
+	private readLiving() {
+		const now = Date.now();
+		return this.readMixes().filter((mix) => mix.booked !== null && mix.over === null && now < getDueTime(mix));
+	}
+
+	/** Those that are heard: only with one can a listener open the link. Or why there is none: it is over, or was never
+	heard, or it goes on in a while, as a new mix is on its way. */
+	private readHeard(): [Mix, ...Mix[]] | Reason {
+		const living = this.readLiving();
+		const [newest, ...others] = living.filter(({ ready }) => ready !== null);
+		if (newest) return [newest, ...others];
+		return living.some(({ number }) => number > 1) ? 'try_again' : 'not_found';
+	}
+
+	/** What is said of a mix besides, as JSON. */
+	private readRest(number: number) {
+		return this.sql.exec<{ rest: string }>('SELECT rest FROM mixes WHERE number = ?', number).one().rest;
 	}
 }
 
-function toNote({ writer: by, ...note }: NoteRow, writer: string | undefined): Note {
-	return { ...note, isMine: by === writer };
+/** When a mix goes by itself. */
+function getDueTime({ ready, until, ends }: Mix) {
+	return ready === null ? until : ends;
+}
+
+/** Which of these mixes have to go: those whose time is over, of those that wait for their sound all but the newest, and
+of those that are heard the oldest, if there are too many or too much is said of them. */
+function findDue(mixes: Mix[], now: number) {
+	const there = mixes.filter(({ over }) => over === null);
+	const isOver = (mix: Mix) => getDueTime(mix) <= now;
+	const waiting = there.filter((mix) => mix.booked !== null && mix.ready === null && !isOver(mix));
+	const heard = there.filter((mix) => mix.ready !== null && !isOver(mix));
+	let size = 0;
+	const isTooMany = (mix: Mix, index: number) => {
+		size += mix.size;
+		return index >= limits.mixesPerLink || size > limits.mixBytes;
+	};
+	return [...there.filter(isOver), ...waiting.slice(1), ...heard.filter(isTooMany)];
+}
+
+function getEnd(mixes: Mix[]) {
+	return Math.max(...mixes.map(({ ends }) => ends));
 }

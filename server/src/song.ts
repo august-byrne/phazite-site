@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What Phazite says of a song it shares: what the listening page shows of it (Song, src/listen/song.ts, less its ID,
-// which is the link's), and the file its sound is in.
+// What Phazite says of a mix it shares: what the listening page shows of it (Mix, src/listen/song.ts), its song's title,
+// and the file its sound is in.
 
-import type { Colour, Song } from '../../src/listen/song.ts';
+import type { Colour, Mix } from '../../src/listen/song.ts';
 import { toFields, toList, toNumber, toText, toWhole } from './check.ts';
 import { limits } from './limits.ts';
 import { Refusal } from './refusal.ts';
 
-export type SharedSong = Omit<Song, 'id' | 'notes'>;
+export type SharedSong = { title: string } & Omit<Mix, 'number' | 'sound'>;
+
+/** The shortest that a bar may be, in seconds. */
+const shortestBar = 0.0005;
 
 /** The file with a song's sound. */
 export interface Sound {
@@ -51,12 +54,12 @@ export function readSound(value: unknown): Sound {
 	return { bytes: toWhole(bytes, 'sound.bytes', 1, limits.soundBytes), sha256 };
 }
 
-/** Where the bars start and, last, where the last one ends: each after the one before, and all of them in the sound. */
+/** Where the bars start and, last, where the last one ends: in order, and all of them in the sound. */
 function readBars(value: unknown, seconds: number) {
 	const bars = toList(value, 'bars', limits.bars + 1, (bar, what) => toNumber(bar, what, 0, seconds + 1));
 	if (bars.length < 2) throw new Refusal('bad_request', 'bars has no bar.');
-	if (bars.some((bar, index) => index > 0 && bar <= (bars[index - 1] ?? 0)))
-		throw new Refusal('bad_request', 'bars are not in order.');
+	if (bars.some((bar, index) => index > 0 && bar < (bars[index - 1] ?? 0) + shortestBar))
+		throw new Refusal('bad_request', `bars are not in order, each at least ${shortestBar} seconds long.`);
 	return bars;
 }
 

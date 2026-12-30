@@ -3,15 +3,14 @@
 // shows where the song is (timeline.ts) follows it.
 
 import { find, setAttribute } from './page';
-import { clampTime, type Song } from './song';
+import { clampTime, type Mix } from './song';
 
 const sound = find<HTMLAudioElement>('#sound');
-const source = sound.src;
 const button = find<HTMLButtonElement>('#play');
 const trouble = find('#trouble');
-/** Whether the browser plays no sound of this kind, Opus in an MP4 file. Safari knows it by the first of these names only. */
+/** Whether the browser plays no Opus in an MP4 file, as links have it. Safari knows that by the first of these names only. */
 const isTooOld =
-	source.endsWith('.m4a') && ['Opus', 'opus'].every((name) => !sound.canPlayType(`audio/mp4; codecs="${name}"`));
+	sound.src.endsWith('.m4a') && ['Opus', 'opus'].every((name) => !sound.canPlayType(`audio/mp4; codecs="${name}"`));
 
 /** How far from where it was sent a browser may be, in seconds: some go to the start of a frame of the MP3, which is 26 ms. */
 const reach = 0.05;
@@ -25,6 +24,8 @@ export class Player {
 	onPlay = () => {};
 	/** Called with each stretch of the song that has played, up to where it is now, in seconds: not with one it was sent past. */
 	onPlayed = (_from: number, _to: number) => {};
+	/** Called when its sound can't be played. */
+	onFail = () => {};
 
 	/** Where a hand holds the song, in seconds: holdAt(). */
 	private held: number | undefined;
@@ -38,19 +39,23 @@ export class Player {
 	private playedTo = 0;
 	private frame = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	/** Whether the whole file is on its way, and whether it is what plays: takeWhole(). */
-	private isTaking = false;
+	/** What ends the whole file's way here, while it is on that, and whether it is what plays: takeWhole(). */
+	private taking: AbortController | undefined;
 	private isWhole = false;
 	/** How many times more that file is taken if the sound fails. */
 	private takesLeft = 2;
-	/** Whether the song plays once it is where it should go in that file. */
+	/** Whether the song, which waits, plays once it needn't any more: goOn(). */
 	private goesOn = false;
 
-	constructor(private readonly song: Song) {
+	constructor(
+		private title: string,
+		/** The mix that plays: the one whose sound the page has from the start, until take(). */
+		public mix: Mix
+	) {
 		button.addEventListener('click', () => this.press());
 		// Space plays and stops, but where it already presses or types something.
 		document.addEventListener('keydown', (event) => {
-			const isTaken = (event.target as Element).closest?.('button, a, textarea, input:not(#place)');
+			const isTaken = (event.target as Element).closest?.('button, a, textarea, input:not(#place, [name="mix"])');
 			if (event.key !== ' ' || isTaken) return;
 			event.preventDefault();
 			if (!event.repeat) this.press();
@@ -64,12 +69,10 @@ export class Player {
 		sound.addEventListener('play', () => {
 			this.onPlay();
 			// Started on a headset, say, it waits all the same.
-			if (this.isOnHold) {
-				sound.pause();
-				this.goesOn = true;
-			}
+			if (this.isOnHold) this.rest();
 		});
 		sound.addEventListener('loadedmetadata', () => this.arrive());
+		sound.addEventListener('seeked', () => this.goOn());
 		sound.addEventListener('error', () => this.recover());
 		find('#retry').addEventListener('click', () => {
 			this.play();
@@ -78,9 +81,27 @@ export class Player {
 		// It may have failed before this ran.
 		this.recover();
 
-		if ('mediaSession' in navigator)
-			navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.version.name });
+		this.setTitle(title);
 		this.show();
+	}
+
+	/** Tells the browser what plays, which shows it outside the page: on a phone that is locked, say. */
+	setTitle(title: string) {
+		this.title = title;
+		if (!('mediaSession' in navigator)) return;
+		navigator.mediaSession.metadata = new MediaMetadata({ title, artist: this.mix.version.name });
+	}
+
+	/** Has another mix in the place of this one, at a moment of it, in seconds, and plays on from there if the song plays. */
+	take(mix: Mix, seconds: number) {
+		this.rest();
+		this.mix = mix;
+		this.held = undefined;
+		this.playedTo = clampTime(mix, seconds);
+		this.load(this.playedTo);
+		this.setTitle(this.title);
+		cancelAnimationFrame(this.frame);
+		this.frame = requestAnimationFrame(() => this.show());
 	}
 
 	get isPlaying() {
@@ -89,6 +110,11 @@ export class Player {
 
 	get isHeld() {
 		return this.held !== undefined;
+	}
+
+	/** Whether it has played to its end, from where it would start anew. */
+	get hasEnded() {
+		return sound.ended && !this.isHeld && this.next === undefined;
 	}
 
 	/** How many seconds of the song go by in one: 1 while it plays, but 0 while it waits for its sound. */
@@ -111,13 +137,7 @@ export class Player {
 		this.letGo();
 		this.onPlay();
 		// After trouble, from the start: its file again.
-		if (!trouble.hidden) {
-			trouble.hidden = true;
-			this.next = this.seconds;
-			this.isWhole = false;
-			this.takesLeft = 2;
-			sound.src = source;
-		}
+		if (!trouble.hidden) this.load(this.seconds);
 		if (this.isOnHold) {
 			this.goesOn = true;
 			// WebKit lets a song start later, without a press, only where a press has loaded or played one.
@@ -135,11 +155,8 @@ export class Player {
 
 	/** Holds the song at a moment, silent, as a hand on it does. It goes on, if it played, once that lets go. */
 	holdAt(seconds: number) {
-		if (!sound.paused) {
-			this.goesOn = true;
-			sound.pause();
-		}
-		this.held = clampTime(this.song, seconds);
+		this.rest();
+		this.held = clampTime(this.mix, seconds);
 		this.playedTo = this.held;
 		this.show();
 	}
@@ -151,16 +168,37 @@ export class Player {
 	/** Goes to a moment, in seconds, and plays on from there if the song plays. */
 	goTo(seconds: number) {
 		this.held = undefined;
-		this.next = clampTime(this.song, seconds);
+		this.next = clampTime(this.mix, seconds);
 		this.playedTo = this.next;
 		this.arrive();
+		if (this.isOnHold) this.rest();
 		this.show();
+	}
+
+	/** Has the song be silent, if it plays, until it is where it should go. */
+	private rest() {
+		if (sound.paused) return;
+		this.goesOn = true;
+		sound.pause();
+	}
+
+	/** Loads the mix's sound, whatever was there before, to be at a moment of it once the browser can. */
+	private load(seconds: number) {
+		clearTimeout(this.timer);
+		this.taking?.abort();
+		this.taking = undefined;
+		if (this.isWhole) URL.revokeObjectURL(sound.src);
+		this.isWhole = false;
+		this.takesLeft = 2;
+		trouble.hidden = true;
+		this.next = seconds;
+		sound.src = this.mix.sound;
 	}
 
 	/** Goes where the song should, once the browser can, and on from there. */
 	private arrive(triesLeft = 100) {
 		clearTimeout(this.timer);
-		if (this.next === undefined || this.isHeld || this.isTaking || sound.readyState === 0 || !trouble.hidden) return;
+		if (this.next === undefined || this.isHeld || this.taking || sound.readyState === 0 || !trouble.hidden) return;
 		// WebKitGTK may not know yet how long the song is, and tells no one once it does. Sent past the end it knows, the
 		// song would be over.
 		const isKnown = sound.duration >= this.next;
@@ -174,12 +212,17 @@ export class Player {
 		}
 		this.wait();
 		this.next = undefined;
-		if (this.goesOn) this.start();
-		this.goesOn = false;
+		this.goOn();
+	}
+
+	/** Plays the song that waited, if it is to go on, and once it is at its place: a little might be heard of where it was. */
+	private goOn() {
+		if (this.goesOn && !this.isOnHold && !sound.seeking) this.start();
 	}
 
 	/** Lets the sound play. A browser that refuses leaves the button at Play; what goes wrong, its error event tells. */
 	private start() {
+		this.goesOn = false;
 		this.wait();
 		sound.play().catch(() => this.show());
 	}
@@ -194,10 +237,10 @@ export class Player {
 	 * may leave it so after a jump.
 	 */
 	private freeStuck() {
-		const { from, song } = this;
-		if (from === undefined || sound.paused) return;
+		const { from, mix } = this;
+		if (from === undefined || !this.isPlaying || this.isOnHold) return;
 		// On a slow connection Chromium waits until it has some four seconds.
-		const enough = Math.min(from + 5, song.seconds - 0.5);
+		const enough = Math.min(from + 5, mix.seconds - 0.5);
 		const { buffered } = sound;
 		const parts = Array.from({ length: buffered.length }, (_, i) => [buffered.start(i), buffered.end(i)] as const);
 		if (!parts.some(([start, end]) => start <= from && end >= enough)) this.waitsSince = performance.now();
@@ -206,9 +249,10 @@ export class Player {
 		this.start();
 	}
 
-	/** Whether the song waits: for a hand to let go, for the whole file, or in it for the place where it should go. */
+	/** Whether the song waits: for a hand to let go, for the whole file, or for the place where it should go. A browser that
+	knows nothing of a sound yet would let its start be heard first. */
 	private get isOnHold() {
-		return this.isHeld || this.isTaking || (this.isWhole && this.next !== undefined);
+		return this.isHeld || !!this.taking || (this.next !== undefined && (this.isWhole || sound.readyState === 0));
 	}
 
 	private press() {
@@ -254,6 +298,7 @@ export class Player {
 		this.pause();
 		if (isTooOld) trouble.textContent = 'Update your browser to hear the song.';
 		trouble.hidden = false;
+		this.onFail();
 	}
 
 	/**
@@ -261,20 +306,24 @@ export class Player {
 	 * a file, and from those Safari plays nothing and the other browsers can't go to a bar.
 	 */
 	private async takeWhole() {
-		if (this.isTaking) return;
-		this.isTaking = true;
+		if (this.taking) return;
+		const taking = new AbortController();
+		this.taking = taking;
 		this.takesLeft--;
 		this.next ??= sound.currentTime;
-		this.goesOn = this.isPlaying;
-		sound.pause();
-		try {
-			const response = await fetch(source);
-			if (!response.ok) throw new Error(`The song's file answered ${response.status}.`);
-			sound.src = URL.createObjectURL(await response.blob());
+		this.rest();
+		const file = await fetch(this.mix.sound, { signal: taking.signal }).then(readFile).catch(() => undefined);
+		// Another mix may play by now.
+		if (this.taking !== taking) return;
+		if (file) {
 			this.isWhole = true;
-		} catch {
-			this.fail();
-		}
-		this.isTaking = false;
+			sound.src = URL.createObjectURL(file);
+		} else this.fail();
+		this.taking = undefined;
 	}
+}
+
+async function readFile(response: Response) {
+	if (!response.ok) throw new Error(`The song's file answered ${response.status}.`);
+	return response.blob();
 }

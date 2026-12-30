@@ -3,6 +3,7 @@
 // arrived whole counts.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { beginToAsk, make, makeKey, makeSong, send, startAlone, until } from './share.js';
 
@@ -27,6 +28,38 @@ test('a place that is taken for a link has its link, whenever whoever asks for i
 	const { links } = await (await ask('GET', '/api/v1/links')).json();
 	assert.ok(links.length > 0);
 	for (const { id } of links) assert.equal((await ask('GET', `/api/v1/links/${id}`)).status, 200);
+});
+
+test('a new mix has its place whenever whoever asks for it hangs up, and no other has one', async () => {
+	const key = makeKey();
+	const ask = makePerson({ key });
+	const song = makeSong();
+	const link = await make(ask, song);
+	await send(ask, link, song.file);
+	const body = Buffer.from(JSON.stringify(makeSong().body));
+	await Promise.all(
+		Array.from({ length: 12 }, async (_, time) => {
+			const socket = await beginToAsk(key, 'POST', new URL(`/api/v1/links/${link.id}/mixes`, url), body);
+			await pause(10 * time);
+			socket.resetAndDestroy();
+		})
+	);
+	const getMixes = async () => (await (await ask('GET', `/api/v1/links/${link.id}`)).json()).mixes;
+	// While that goes on, the first is heard, and one at most waits for its sound.
+	for (let time = 0; time < 10; ++time) {
+		const isReady = (await getMixes()).map(({ isReady }) => isReady);
+		assert.deepEqual(isReady, isReady.length === 1 ? [true] : [false, true]);
+		await pause(50);
+	}
+	// It comes after all of those.
+	const more = await make(ask, song, link);
+	assert.ok(more.mix > 2, `${more.mix}`);
+	assert.equal((await send(ask, more, song.file)).status, 200);
+	assert.deepEqual((await getMixes()).map(({ number }) => number), [more.mix, 1]);
+	const owner = createHash('sha256').update(key).digest('hex');
+	const booked = await env.DESK.getByName('desk').list(owner);
+	assert.deepEqual(booked.map(({ number }) => number), [more.mix, 1]);
+	assert.equal((await getFiles(link)).length, 2);
 });
 
 test('a sound that broke off on its way can be sent again', async () => {

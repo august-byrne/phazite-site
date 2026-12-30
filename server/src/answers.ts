@@ -12,8 +12,13 @@ const always = {
 
 /** An answer for a program. */
 export function answerJSON(value: unknown, status = 200, headers: Record<string, string> = {}) {
-	return answer(value === undefined ? null : JSON.stringify(value), status, {
-		...(value !== undefined && { 'Content-Type': 'application/json; charset=utf-8' }),
+	return answerText(value === undefined ? null : JSON.stringify(value), status, headers);
+}
+
+/** The same for what is written out as JSON already. */
+export function answerText(text: string | null, status = 200, headers: Record<string, string> = {}) {
+	return answer(text, status, {
+		...(text !== null && { 'Content-Type': 'application/json; charset=utf-8' }),
 		'Cache-Control': 'no-store',
 		'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
 		...headers,

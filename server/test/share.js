@@ -39,9 +39,9 @@ export async function startServer({ vars = {}, main } = {}) {
 		fetch: (address) => worker.fetch(address, { redirect: 'manual' }),
 		makePerson,
 		askDesk,
-		/** Makes a link with its sound. */
-		async share(ask, song = makeSong()) {
-			const link = await make(ask, song);
+		/** Makes a link with its sound, or puts one more mix on one that is there. */
+		async share(ask, song = makeSong(), there = undefined) {
+			const link = await make(ask, song, there);
 			const response = await send(ask, link, song.file);
 			if (response.status !== 200) throw new Error(`Not sent: ${response.status} ${await response.text()}`);
 			return link;
@@ -53,6 +53,7 @@ export async function startServer({ vars = {}, main } = {}) {
 		},
 		/** Has a link begin anew with what its database has: it keeps the notes in memory. */
 		restart: (id) => worker.evictDurableObject('Link', { name: id }),
+		restartDesk: () => worker.evictDurableObject('Desk', { name: 'desk' }),
 		/** The tables a link has. */
 		async getTables(id) {
 			const { exec } = await worker.getDurableObjectStorage('Link', { name: id });
@@ -60,8 +61,8 @@ export async function startServer({ vars = {}, main } = {}) {
 			// The runtime on this computer keeps the object's name in one of its own.
 			return rows.map(({ name }) => name).filter((name) => !name.startsWith('_'));
 		},
-		/** The names of the files in the bucket. */
-		getFiles: async () => (await env.SONGS.list()).objects.map(({ key }) => key),
+		/** The names of the files in the bucket, or of a link's alone. */
+		getFiles: async (id = '') => (await env.SONGS.list()).objects.map(({ key }) => key).filter((key) => key.includes(id)),
 		/** Runs what the server does every hour. */
 		runHourly: (at = Date.now()) => worker.scheduled({ cron: '17 * * * *', scheduledTime: new Date(at) }),
 	};
@@ -96,10 +97,10 @@ function makeSomeone(url, { key = makeKey(), network = `203.0.113.${++networks}`
 	};
 }
 
-/** Makes a link. Returns what the server says of it, with how to send the sound. */
-export async function make(ask, song) {
-	const response = await ask('POST', '/api/v1/links', { body: song.body });
-	if (response.status !== 201) throw new Error(`No link: ${response.status} ${await response.text()}`);
+/** Makes a link, or one more mix on one that is there. Returns what the server says of it, with how to send the sound. */
+export async function make(ask, song, there = undefined) {
+	const response = await ask('POST', there ? `/api/v1/links/${there.id}/mixes` : '/api/v1/links', { body: song.body });
+	if (response.status !== 201) throw new Error(`Not made: ${response.status} ${await response.text()}`);
 	return response.json();
 }
 
@@ -108,11 +109,11 @@ export const send = (ask, { upload }, file, options) => ask(upload.method, uploa
 export const makeKey = () => randomBytes(32).toString('base64url');
 
 /** A song, as Phazite tells of it, and its sound. */
-export function makeSong({ seconds = 4, file = makeOpus({ seconds }), ...changes } = {}) {
+export function makeSong({ seconds = 4, file = makeOpus({ seconds }), mix = 'Second mix', ...changes } = {}) {
 	const bars = Math.max(Math.floor(seconds / 2), 1);
 	const body = {
 		title: 'House Groove',
-		version: { name: 'Second mix', date: '2026-12-26' },
+		version: { name: mix, date: '2026-12-26' },
 		seconds,
 		bars: Array.from({ length: bars + 1 }, (_, bar) => (bar * seconds) / bars),
 		sections: [{ name: 'Intro', bar: 1, colour: 'orange' }],

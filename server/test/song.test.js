@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { getBarPlace, getTimeAt } from '../../src/listen/song.ts';
 import { limits } from '../src/limits.ts';
 import { readNote, readReport } from '../src/note.ts';
 import { readSong, readSound } from '../src/song.ts';
@@ -111,6 +112,39 @@ describe('a song', () => {
 			for (const [value, reason] of cases)
 				refuse(readSong, what === 'no object' ? value : { ...song, [what]: value }, reason);
 		});
+});
+
+test('a moment is at the same place in every mix, by its bar', () => {
+	// The first bar starts late, and the third is a longer one.
+	const [slow, fast] = [{ bars: [1, 3, 5, 9] }, { bars: [0, 1, 2, 4] }];
+	const places = [
+		[1, 1, 0],
+		[2, 1.5, 0.5],
+		[3, 2, 1],
+		[7, 3.5, 3],
+		// In front of the first bar, and what rings on after the last.
+		[0, 0.5, -0.5],
+		[9, 4, 4],
+		[11, 4.5, 5],
+	];
+	for (const [at, place, other] of places) {
+		assert.equal(getBarPlace(slow, at), place);
+		assert.equal(getTimeAt(slow, place), at);
+		assert.equal(getTimeAt(fast, place), other);
+		assert.equal(getBarPlace(fast, other), place);
+	}
+
+	// A bar's start is in it as it is written too: to a hundredth, rounded down.
+	const bars = Array.from({ length: 9 }, (_, bar) => (bar * 240) / 124);
+	for (let bar = 1; bar <= 8; ++bar) {
+		const start = bars[bar - 1];
+		assert.equal(getBarPlace({ bars }, start), bar);
+		assert.equal(getBarPlace({ bars }, Math.floor(start * 100) / 100), bar);
+		assert.ok(Math.abs(getTimeAt({ bars }, bar) - start) < 1e-9);
+	}
+	// A song of one bar has places too.
+	assert.equal(getBarPlace({ bars: [0, 2] }, 1), 1.5);
+	assert.equal(getTimeAt({ bars: [0, 2] }, 2.5), 3);
 });
 
 test('a sound has a size and a checksum', () => {

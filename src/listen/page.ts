@@ -120,9 +120,10 @@ export function isPressedAgain() {
 	return press.isAgain;
 }
 
-/** What a press is on: a control, or a picture that moves the song. */
+/** What a press is on: a control, with its label, or a picture that moves the song. */
 function getControl({ target }: Event) {
-	return (target as Element).closest?.('a, button, input, textarea, canvas') ?? null;
+	const element = target as Element;
+	return element.closest?.('label') ?? element.closest?.('a, button, input, textarea, canvas') ?? null;
 }
 
 // The second press of a double click is for what the first was on, not for what that put there: Delete, where Save was.

@@ -10,8 +10,8 @@
 	"preview_urls": false,
 	"send_metrics": false,
 
-	// How long a link lasts, how long its sound may take to arrive, and how much all songs together may take: a little less
-	// than the 10 GB that cost nothing.
+	// How long a mix lasts, and with its last one the link, how long a sound may take to arrive, and how much all songs
+	// together may take: a little less than the 10 GB that cost nothing.
 	"vars": { "LINK_DAYS": "30", "UPLOAD_HOURS": "1", "STORE_GB": "9.5" },
 	// Nor does it take away what is set by hand in the dashboard: UPLOADS, which is "off" to take no new songs.
 	"keep_vars": true,

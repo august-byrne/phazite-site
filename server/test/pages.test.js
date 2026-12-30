@@ -27,12 +27,39 @@ test('the page has the song', async () => {
 	assert.equal(find(html, /<p class="version"[^>]*>(.*?)<\/p>/), 'Second mix · Dec 26, 2026');
 	assert.equal(find(html, /<meta property="og:title" content="(.*?)"/), 'House Groove');
 	assert.equal(find(html, /<meta property="og:description" content="(.*?)"/), 'Hear House Groove and leave notes.');
-	assert.equal(find(html, /<audio [^>]*src="(.*?)"/), `/s/${link.id}/song.m4a`);
+	assert.equal(find(html, /<audio [^>]*src="(.*?)"/), `/s/${link.id}/1.m4a`);
 	assert.equal(find(html, /<a id="report" href="(.*?)"/), `/s/${link.id}/report`);
 	const ends = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(link.ends);
 	assert.equal(find(html, /<span id="ends"[^>]*>(.*?)<\/span>/), ends);
-	const { sound, ...told } = song.body;
-	assert.deepEqual(getData(html), { id: link.id, notes: `/api/v1/links/${link.id}/notes`, ...told });
+	const { sound, title, ...told } = song.body;
+	const address = `/api/v1/links/${link.id}`;
+	const mix = { number: 1, sound: `/s/${link.id}/1.m4a`, ...told };
+	assert.deepEqual(getData(html), { id: link.id, address, ends: link.ends, title, mixes: [mix] });
+	assert.doesNotMatch(html, /<main class/);
+	assert.deepEqual(await (await listener('GET', `${address}/song`)).json(), getData(html));
+});
+
+test('the page has every mix that is heard, and begins with the newest', async () => {
+	const ask = makePerson();
+	const link = await share(ask, makeSong({ mix: 'First mix' }));
+	const changes = { title: 'House Groove II', version: { name: 'Second mix', date: '2026-12-30' } };
+	const { ends } = await share(ask, makeSong({ seconds: 6, ...changes }), link);
+	await make(ask, makeSong({ mix: 'On its way' }), link);
+	const html = await (await listener('GET', `/s/${link.id}`)).text();
+	assert.equal(find(html, /<h1 [^>]*>(.*?)<\/h1>/), 'House Groove II');
+	assert.equal(find(html, /<p class="version"[^>]*>(.*?)<\/p>/), 'Second mix · Dec 30, 2026');
+	// The page leaves room for the switch between them, which its scripts make.
+	assert.match(html, /<main class="several">/);
+	assert.equal(find(html, /<audio [^>]*src="(.*?)"/), `/s/${link.id}/2.m4a`);
+	const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(ends);
+	assert.equal(find(html, /<span id="ends"[^>]*>(.*?)<\/span>/), day);
+	const mixes = getData(html).mixes.map(({ number, sound, version, seconds }) => [number, sound, version.name, seconds]);
+	assert.deepEqual(mixes, [
+		[2, `/s/${link.id}/2.m4a`, 'Second mix', 6],
+		[1, `/s/${link.id}/1.m4a`, 'First mix', 4],
+	]);
+	const form = await (await listener('GET', `/s/${link.id}/report`)).text();
+	assert.equal(find(form, /<strong id="song"[^>]*>(.*?)<\/strong>/), 'House Groove II');
 });
 
 test('no name in a song gets out of its place on the page', async () => {
@@ -44,8 +71,8 @@ test('no name in a song gets out of its place on the page', async () => {
 	assert.equal(find(html, /<title[^>]*>(.*?)<\/title>/), `${nasty} | Phazite`);
 	assert.equal(find(html, /<h1 [^>]*>(.*?)<\/h1>/), nasty);
 	assert.equal(find(html, /<meta property="og:title" content="([^"]*)"/), nasty);
-	assert.equal(getData(html).sections[0].name, nasty);
-	assert.equal(getData(html).title, nasty);
+	const { title, mixes } = getData(html);
+	assert.deepEqual([title, mixes[0].version.name, mixes[0].sections[0].name], [nasty, nasty, nasty]);
 	// What is in quotes in a tag is no tag.
 	const countScripts = (text) => (text.replaceAll(/="[^"]*"/g, '').match(/<\/?script|<!--/g) ?? []).length;
 	const plain = await share(ask);
@@ -76,13 +103,14 @@ test('every answer says that it is nobody’s to keep, frame or guess at, and se
 	for (const [method, address, body] of [
 		['GET', '/'],
 		['GET', `/s/${link.id}`],
-		['GET', `/s/${link.id}/song.m4a`],
+		['GET', `/s/${link.id}/1.m4a`],
 		['GET', `/s/${link.id}/report`],
 		['POST', `/s/${link.id}/report`, new URLSearchParams({ text: '' })],
 		['GET', '/s/AAAAAAAAAAAAAAAA'],
 		['GET', '/nowhere'],
 		['GET', '/api/v1/links'],
 		['GET', `/api/v1/links/${link.id}/notes`],
+		['GET', `/api/v1/links/${link.id}/song`],
 		['POST', '/api/v1/links', 'no song'],
 	]) {
 		const { headers, status } = await ask(method, address, { body });
@@ -145,7 +173,7 @@ test('a player gets the parts of the sound that it asks for', async () => {
 	const { file } = song;
 	const link = await share(ask, song);
 	const get = async (headers = {}, method = 'GET') => {
-		const answer = await listener(method, `/s/${link.id}/song.m4a`, { headers });
+		const answer = await listener(method, `/s/${link.id}/1.m4a`, { headers });
 		return { answer, status: answer.status, body: Buffer.from(await answer.arrayBuffer()), headers: answer.headers };
 	};
 	const whole = await get();
