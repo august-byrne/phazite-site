@@ -106,6 +106,27 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
 				await post(`/element/${element}/click`);
 			},
+			/** Takes the finger off again, which a simulated iPhone may have left where it clicked. */
+			lift: () => call('DELETE', `${session}/actions`),
+			/** Presses in the middle of something with a finger, for a twentieth of a second. */
+			async tap(selector) {
+				const origin = await post('/element', { using: 'css selector', value: selector });
+				await post('/actions', {
+					actions: [
+						{
+							type: 'pointer',
+							id: 'finger',
+							parameters: { pointerType: 'touch' },
+							actions: [
+								{ type: 'pointerMove', duration: 0, origin, x: 0, y: 0 },
+								{ type: 'pointerDown', button: 0 },
+								{ type: 'pause', duration: 50 },
+								{ type: 'pointerUp', button: 0 },
+							],
+						},
+					],
+				});
+			},
 			async type(selector, text) {
 				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
 				await post(`/element/${element}/value`, { text });

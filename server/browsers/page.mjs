@@ -123,16 +123,29 @@ test('a share link in a real browser', async (t) => {
 		const slider = document.querySelector('#place');
 		slider.value = String(arguments[0]);
 		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
-	/** Presses something, again where that became something else: on a slow machine the finger of a simulated iPhone may
-	rest there for a while. */
+	/** The ways to press something, the first that a browser takes being its own: the driver's click may leave the finger of a
+	simulated iPhone where it is, which makes no press. What a script presses doesn't let the page be heard. */
+	const ways = [['a click', browser.click]];
+	if (process.argv[2].startsWith('iphone')) {
+		const lifted = (press) => async (selector) => {
+			await press(selector);
+			await browser.lift();
+		};
+		ways.push(['a click and the finger lifted', lifted(browser.click)]);
+		ways.push(['a tap', browser.tap], ['a tap and the finger lifted', lifted(browser.tap)]);
+		ways.push(['a script', (selector) => browser.run('document.querySelector(arguments[0]).click();', selector)]);
+	}
 	const press = async (selector) => {
-		for (let tries = 0; tries < 5; tries += 1) {
+		while (ways.length > 0) {
+			const [name, way] = ways[0];
 			await browser.run('window.presses = 0;');
-			await browser.click(selector);
+			await way(selector);
 			for (let wait = 0; wait < 30; wait += 1) {
 				if (await browser.run('return window.presses')) return;
 				await pause(100);
 			}
+			t.diagnostic(`No press arrives at ${selector} by ${name}.`);
+			ways.shift();
 		}
 		throw new Error(`No press arrives at ${selector}.`);
 	};
