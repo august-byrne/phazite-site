@@ -29,7 +29,12 @@ export async function startServer({ vars = {}, main } = {}) {
 	after(() => server.close());
 	const worker = server.getWorker();
 	const env = await worker.getEnv();
-	const { exec: askDesk } = await worker.getDurableObjectStorage('Desk', { name: 'desk' });
+	const askFor = async (kind, name) => (await worker.getDurableObjectStorage(kind, { name })).exec;
+	const [askDesk, askUsage, askCrashes] = [
+		await askFor('Desk', 'desk'),
+		await askFor('Usage', 'usage'),
+		await askFor('Crashes', 'crashes'),
+	];
 	const makePerson = (person) => makeSomeone(url, person);
 
 	return {
@@ -38,7 +43,10 @@ export async function startServer({ vars = {}, main } = {}) {
 		/** Asks for an address as if the server were on another host. */
 		fetch: (address) => worker.fetch(address, { redirect: 'manual' }),
 		makePerson,
+		/** Ask the databases that there is one of. */
 		askDesk,
+		askUsage,
+		askCrashes,
 		/** Makes a link with its sound, or puts one more mix on one that is there. */
 		async share(ask, song = makeSong(), there = undefined) {
 			const link = await make(ask, song, there);

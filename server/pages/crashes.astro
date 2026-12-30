@@ -1,0 +1,78 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Where Phazite stopped, for whoever runs the server. components/crashes.ts asks for the reports and shows them.
+import Plain from '../components/Plain.astro';
+---
+
+<Plain title="Crash reports">
+	<p>
+		What people sent after a crash, by where Phazite stopped. The newest are first, and each has its last three. The same
+		password opens <a href="/usage/all">how Phazite is used, up to now</a>.
+	</p>
+	<noscript><p>This page needs JavaScript to show them.</p></noscript>
+	<div id="crashes"></div>
+</Plain>
+
+<script>
+	import '../components/crashes';
+</script>
+
+<style is:global>
+	#crashes details {
+		margin: 0 0 0.75rem;
+		border: 1px solid var(--pz-border);
+		border-radius: var(--pz-radius);
+		background: var(--pz-surface);
+	}
+
+	#crashes summary {
+		padding: 0.75rem 1rem;
+		cursor: pointer;
+	}
+
+	/* Beside the mark that says whether it is open. */
+	#crashes summary div {
+		display: inline-grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0 1rem;
+		width: calc(100% - 1.5rem);
+		vertical-align: top;
+	}
+
+	#crashes summary strong {
+		color: var(--pz-text-bright);
+		overflow-wrap: anywhere;
+	}
+
+	#crashes span,
+	#crashes small {
+		color: var(--pz-text-muted);
+		font-size: 0.8125rem;
+	}
+
+	#crashes small {
+		grid-column: 1 / -1;
+	}
+
+	#crashes pre {
+		margin: 0;
+		padding: 0.75rem 1rem;
+		border-top: 1px solid var(--pz-border);
+		font: 0.8125rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+
+	#crashes button {
+		display: block;
+		min-height: 2.75rem;
+		margin: 0 1rem 0.75rem;
+		padding: 0.25rem 1rem;
+		border: 1px solid var(--pz-control-border);
+		border-radius: var(--pz-radius);
+		background: var(--pz-surface-raised);
+		color: var(--pz-text-bright);
+		font: inherit;
+		cursor: pointer;
+	}
+</style>

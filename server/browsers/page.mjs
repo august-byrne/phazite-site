@@ -2,7 +2,7 @@
 // Opens a share link with two mixes in a real browser, from the server as Cloudflare runs it, and does what a listener does:
 // plays the song, goes to a bar, changes the mix and leaves a note. It is for what no other browser says: whether the song
 // goes on without another press once the mix is changed, which a phone may refuse, and whether nothing is heard then of how
-// that mix starts.
+// that mix starts. And it opens the page with everyone's usage numbers, which its script draws.
 // What fails says what happened on the page until then, and leaves a picture in the folder that PICTURES names, if one is.
 // Needs ffmpeg and the server's pages (`npm run build`). Usage: node browsers/page.mjs <safari, iphone, iphone-18, firefox
 // or webkit>
@@ -134,7 +134,7 @@ test('a share link in a real browser', async (t) => {
 		await browser.waitFor("return document.querySelector('#sound').readyState > 0");
 	};
 	const say = async (t) => {
-		for (const line of await browser.run('return window.happened.splice(0)')) t.diagnostic(line);
+		for (const line of await browser.run('return window.happened?.splice(0) ?? []')) t.diagnostic(line);
 		if (!process.env.PICTURES) return;
 		mkdirSync(process.env.PICTURES, { recursive: true });
 		await browser.photograph(path.join(process.env.PICTURES, `${process.argv[2]} ${t.name} ${Date.now()}.png`));
@@ -207,5 +207,29 @@ test('a share link in a real browser', async (t) => {
 		assert.equal(notes[0].text, 'Louder here');
 		assert.equal(notes[0].version, 'First mix');
 		assert.ok(Math.abs(notes[0].bar - 9) < 0.5, `It is at bar ${notes[0].bar}.`);
+	});
+
+	await part("everyone's usage numbers are drawn", async () => {
+		const milliseconds = 24 * 60 * 60_000;
+		const day = new Date(Date.now() - milliseconds).toISOString().slice(0, 10);
+		const used = { minutes: { mixer: 90 }, commands: { 'edit.undo': 3 } };
+		const body = { day, version: '0.2.0', system: 'Linux', crashed: false, ...used };
+		// As many as it takes for everyone to see something, on the next day.
+		for (let person = 0; person < 10; ++person)
+			assert.equal((await server.makePerson()('POST', '/api/v1/usage', { body })).status, 204);
+		await server.runHourly(Date.now() + milliseconds);
+		await browser.open(new URL('/usage', link.page).href);
+		await browser.waitFor("return document.querySelector('.dot') !== null");
+		const drawn = await browser.run(`
+			const read = (what) => [...document.querySelectorAll(what)].map((element) => element.textContent);
+			const line = document.querySelector('.line').getBoundingClientRect();
+			const dot = document.querySelector('.dot').getBoundingClientRect();
+			const isIn = dot.left > line.left && dot.right < line.right && dot.top > line.top && dot.bottom < line.bottom;
+			return { figures: read('.figure'), bars: read('.bars li'), isIn };`);
+		assert.deepEqual(drawn, {
+			figures: ['10', '1 h 30 min', '100%'],
+			bars: ['Mixer100%', 'Undo100%', '0.2.0100%', 'Linux100%'],
+			isIn: true,
+		});
 	});
 });

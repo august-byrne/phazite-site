@@ -1,22 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Phazite's sharing server. Phazite sends a song's sound and gets a link for it, and may send more mixes to the same
-// link; whoever has it hears them in a browser and leaves notes. README.md says what each address does.
+// Phazite's server. Phazite sends a song's sound and gets a link for it, and may send more mixes to the same link; whoever
+// has it hears them in a browser and leaves notes. Beside that it adds up how Phazite is used, and keeps where it stopped,
+// from those who agreed to send it. README.md says what each address does.
 
 import { answerJSON, answerText } from './answers.ts';
 import { readFields, readText } from './check.ts';
+import { type Crashes, readCrash } from './crashes.ts';
+import { readUsage } from './day.ts';
 import type { Desk } from './desk.ts';
 import { findKey, getNetwork, makeID, readKey } from './keys.ts';
 import type { Link, NewMix } from './link.ts';
 import { limits } from './limits.ts';
 import { readNote, readReport } from './note.ts';
-import { showPage, showReportForm, showSong, showTrouble, writeSong } from './pages.ts';
+import { checkOwner } from './owner.ts';
+import { showPage, showReportForm, showSong, showTrouble, showUsage, writeSong } from './pages.ts';
 import { type Reason, Refusal } from './refusal.ts';
 import { readSong, readSound } from './song.ts';
 import { site } from './site.ts';
 import { makeSoundPlace, sendSound, storeSound, sweepSounds } from './sound.ts';
+import type { Usage } from './usage.ts';
 
+export { Crashes } from './crashes.ts';
 export { Desk } from './desk.ts';
 export { Link } from './link.ts';
+export { Usage } from './usage.ts';
 
 declare global {
 	interface Env {
@@ -58,6 +65,11 @@ const routes: [string, Methods][] = [
 	[`/api/v1/links/${id}/notes`, { GET: getNotes }],
 	[`/api/v1/links/${id}/notes/${note}`, { PUT: putNote, DELETE: deleteNote }],
 	[`/api/v1/links/${id}/notes/${note}/done`, { PUT: tickNote, DELETE: untickNote }],
+	['/usage', { GET: getUsagePage }],
+	['/usage/all', { GET: getWholeUsagePage }],
+	['/api/v1/usage', { GET: getUsage, POST: postUsage }],
+	['/crashes', { GET: getCrashPage }],
+	['/api/v1/crashes', { GET: getCrashes, POST: postCrash }],
 ];
 const paths = routes.map(([path, methods]) => ({ path: new RegExp(`^${path}$`), methods }));
 
@@ -94,7 +106,8 @@ export default {
 			// What never came to be has only its place.
 			if (end === 'not_found') await getDesk(env).release(link, number === undefined ? undefined : [number]);
 		});
-		const ends = await Promise.allSettled([...work, sweepSounds(env, scheduledTime)]);
+		const others = [getCounts(env), getCrashDesk(env)].map((each) => each.forgetPast(scheduledTime));
+		const ends = await Promise.allSettled([...work, sweepSounds(env, scheduledTime), ...others]);
 		const failed = ends.find(({ status }) => status === 'rejected');
 		if (failed) throw (failed as PromiseRejectedResult).reason;
 	},
@@ -106,9 +119,14 @@ async function refuse(error: unknown, env: Env, { pathname }: URL) {
 	if (refusal !== error) console.error(error);
 	const { status, reason, message } = refusal;
 	const isPage = !pathname.startsWith('/api/');
-	if (isPage) return status === 404 ? showPage(env, 'gone', 404) : showTrouble(env, reason, status);
 	const wait = getWait(reason);
-	return answerJSON({ error: reason, message }, status, wait ? { 'Retry-After': String(wait) } : undefined);
+	const headers = {
+		...(wait && !isPage && { 'Retry-After': String(wait) }),
+		// The browser asks for the password then.
+		...(reason === 'not_owner' && { 'WWW-Authenticate': 'Basic realm="Phazite", charset="UTF-8"' }),
+	};
+	if (isPage) return status === 404 ? showPage(env, 'gone', 404) : showTrouble(env, reason, status, headers);
+	return answerJSON({ error: reason, message }, status, headers);
 }
 
 /** After how many seconds the same may work, if waiting helps. */
@@ -302,10 +320,73 @@ async function getReportForm({ request, env, id }: Asked) {
 
 async function postReport({ request, env, id }: Asked) {
 	await limit(env.MAKING, request);
+	// Not one that another site's page has its visitors' browsers send.
+	if ((request.headers.get('Sec-Fetch-Site') ?? 'same-origin') !== 'same-origin')
+		throw new Refusal('not_yours', 'Another site sent this.');
 	const { title } = take(await getLinkNamed(env, id).getSong());
 	const fields = new URLSearchParams(await readText(request, limits.reportBytes));
 	take(await getDesk(env).report(id, title, readReport(Object.fromEntries(fields)), getNetwork(request)));
 	return showPage(env, 'reported', 200);
+}
+
+//==============================================================================
+// How Phazite is used and where it stopped, from those who agreed to send it. Nothing of that has a key.
+
+async function postUsage({ request, env }: Asked) {
+	await limit(env.MAKING, request);
+	refuseBrowsers(request);
+	const record = readUsage(await readFields(request, limits.usageBytes), Date.now());
+	take(await getCounts(env).add(record, getNetwork(request)));
+	return answerJSON(undefined, 204);
+}
+
+async function getUsage({ request, env }: Asked) {
+	await limit(env.READING, request);
+	return answerText(await getCounts(env).summarize());
+}
+
+async function getUsagePage({ request, env }: Asked) {
+	await limit(env.READING, request);
+	return showUsage(env, await getCounts(env).summarize());
+}
+
+/** The same page with all that has come so far, for whoever runs the server: with few users, everyone else waits long. */
+async function getWholeUsagePage({ request, env }: Asked) {
+	await letOwnerIn(request, env);
+	const when = 'This is all that has come so far, for whoever runs the server. Everyone else sees it after a day on which at least ten networks sent some.';
+	return showUsage(env, await getCounts(env).summarizeAll(Date.now()), when);
+}
+
+async function postCrash({ request, env }: Asked) {
+	await limit(env.MAKING, request);
+	refuseBrowsers(request);
+	const crash = readCrash(await readText(request, limits.crashBytes));
+	take(await getCrashDesk(env).add(crash, getNetwork(request)));
+	return answerJSON(undefined, 204);
+}
+
+/** Refuses what a page sent. Any site could have its visitors' browsers send something here, each from a network of its
+own. A browser says where a request comes from, and Phazite is none. */
+function refuseBrowsers({ headers }: Request) {
+	if (headers.has('Origin') || headers.has('Sec-Fetch-Site')) throw new Refusal('not_yours', 'Only Phazite sends this.');
+}
+
+/** The crash reports, for whoever runs the server. */
+async function getCrashes({ request, env }: Asked) {
+	await letOwnerIn(request, env);
+	return answerText(await getCrashDesk(env).list());
+}
+
+/** The page that shows them, which asks for them by itself. */
+async function getCrashPage({ request, env }: Asked) {
+	await letOwnerIn(request, env);
+	return showPage(env, 'crashes', 200);
+}
+
+async function letOwnerIn(request: Request, env: Env) {
+	// First: after too many tries the right password opens nothing either, so that nobody finds it by trying on.
+	await limit(env.MAKING, request);
+	await checkOwner(request, env);
 }
 
 //==============================================================================
@@ -328,6 +409,14 @@ function getDesk(env: Env): DurableObjectStub<Desk> {
 
 function getLinkNamed(env: Env, id: string): DurableObjectStub<Link> {
 	return env.LINKS.getByName(id);
+}
+
+function getCounts(env: Env): DurableObjectStub<Usage> {
+	return env.USAGE.getByName('usage');
+}
+
+function getCrashDesk(env: Env): DurableObjectStub<Crashes> {
+	return env.CRASHES.getByName('crashes');
 }
 
 /** What was asked for, or the end of it, if the answer is a reason why not. */

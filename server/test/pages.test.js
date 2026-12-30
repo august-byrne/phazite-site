@@ -235,6 +235,10 @@ test('a report is written down with the song it is about', async () => {
 	for (const text of ['', '   ']) assert.equal((await report({ text })).status, 400);
 	for (const length of [4001, 40_000]) assert.equal((await report({ text: 'x'.repeat(length) })).status, 413);
 	const waiting = await make(ask, makeSong());
+	// Another site's page can't have its visitors report a song.
+	const send = (site) =>
+		listener('POST', `/s/${link.id}/report`, { body: new URLSearchParams({ text: 'No' }), headers: { 'Sec-Fetch-Site': site } });
+	for (const site of ['cross-site', 'same-site']) assert.equal((await send(site)).status, 403);
 	const early = await listener('POST', `/s/${waiting.id}/report`, { body: new URLSearchParams({ text: 'No' }) });
 	assert.equal(early.status, 404);
 	assert.equal((await askDesk('SELECT * FROM reports')).length, 1);

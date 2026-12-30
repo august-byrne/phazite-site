@@ -9,6 +9,8 @@
 
 import server, { Desk as WholeDesk, Link as WholeLink } from '../src/index.ts';
 
+export { Crashes, Usage } from '../src/index.ts';
+
 const pause = (time) => new Promise((go) => setTimeout(go, time));
 
 export default {

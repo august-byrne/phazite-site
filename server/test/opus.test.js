@@ -298,7 +298,9 @@ describe('refused is', () => {
 test('looking at a large file takes a few milliseconds', async () => {
 	const file = makeOpus({ seconds: 2800 });
 	assert.ok(file.length > 89_000_000);
-	const start = performance.now();
+	// The processor's time, not the clock's, as other tests run meanwhile.
+	const start = process.cpuUsage();
 	assert.equal(await measure(file), 2800);
-	assert.ok(performance.now() - start < 50, 'It takes too long.');
+	const { user, system } = process.cpuUsage(start);
+	assert.ok(user + system < 50_000, 'It takes too long.'); // microseconds
 });

@@ -4,6 +4,7 @@
 export const statuses = {
 	bad_request: 400,
 	no_key: 401,
+	not_owner: 401,
 	not_yours: 403,
 	not_found: 404,
 	not_allowed: 405,
@@ -17,6 +18,8 @@ export const statuses = {
 	too_often: 429,
 	too_much_today: 429,
 	uploads_off: 503,
+	/** The page for whoever runs the server has no password yet. */
+	no_password: 503,
 	try_again: 503,
 	full: 507,
 } as const;

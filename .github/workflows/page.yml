@@ -1,5 +1,6 @@
-# Plays a share link's page in the browsers that the other tests can't use: Safari on a Mac and on simulated iPhones, and
-# Firefox (server/browsers/page.mjs), when the page's player changes and by hand (Actions > Page > Run workflow).
+# Plays a share link's page and opens the usage page in the browsers that the other tests can't use: Safari on a Mac and on
+# simulated iPhones, and Firefox (server/browsers/page.mjs), when their scripts change and by hand (Actions > Page > Run
+# workflow).
 # Actions are pinned to full commit hashes, as in the Phazite repository.
 name: Page
 
@@ -8,6 +9,7 @@ on:
     paths:
       - server/browsers/driver.mjs
       - server/browsers/page.mjs
+      - server/components/usage.ts
       - src/listen/player.ts
       - .github/workflows/page.yml
   workflow_dispatch:

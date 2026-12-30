@@ -26,8 +26,12 @@ test('a key is kept as its SHA-256 alone', async () => {
 	assert.equal(await readKey(ask({ Authorization: `Bearer ${key}` })), createHash('sha256').update(key).digest('hex'));
 	assert.equal(await findKey(ask({})), undefined);
 	await assert.rejects(readKey(ask({})), { reason: 'no_key' });
-	const wrong = ['', key, 'Bearer', `Bearer ${key}k`, `Bearer ${key.slice(1)}`, `Basic ${key}`, `Bearer ${key.slice(1)}+`];
+	const wrong = ['', key, 'Bearer', `Bearer ${key}k`, `Bearer ${key.slice(1)}`, `Digest ${key}`, `Bearer ${key.slice(1)}+`];
 	for (const header of wrong) await assert.rejects(findKey(ask({ Authorization: header })), { reason: 'no_key' });
+	// A browser that was given the password of whoever runs the server sends that with everything. It is no key.
+	const password = ask({ Authorization: 'Basic bWU6cGFzc3dvcmQ=' });
+	assert.equal(await findKey(password), undefined);
+	await assert.rejects(readKey(password), { reason: 'no_key' });
 });
 
 test('a network is an address, or the start of a longer one, which a home has', () => {

@@ -8,5 +8,5 @@
 		"erasableSyntaxOnly": false,
 		"exactOptionalPropertyTypes": false
 	},
-	"include": ["../src/listen/*.ts"]
+	"include": ["../src/listen/*.ts", "components/*.ts"]
 }

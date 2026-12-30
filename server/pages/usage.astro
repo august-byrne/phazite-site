@@ -1,0 +1,219 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// How Phazite is used, for everyone to see. The server writes the numbers into it as it sends it (src/pages.ts), and
+// components/usage.ts draws them.
+import Plain from '../components/Plain.astro';
+import names from '../../src/generated/commands.json';
+import { site } from '../src/site';
+---
+
+<Plain title="How Phazite is used">
+	<p>
+		These numbers come from people who agreed to send them. <a href={site}>Phazite</a> sends each day’s counts without a
+		name or an ID. This page adds up those of 30 days. <span id="when">It changes once a day at most, and only after a day
+		on which at least ten networks sent some, so that no one person’s stand out.</span>
+	</p>
+	<noscript><p>This page needs JavaScript to draw them.</p></noscript>
+	<div id="usage"></div>
+	<script type="application/json" id="names" is:inline set:html={JSON.stringify(names)} />
+	<script type="application/json" id="data" is:inline></script>
+</Plain>
+
+<script>
+	import '../components/usage';
+</script>
+
+<style is:global>
+	#usage p {
+		color: var(--pz-text-muted);
+	}
+
+	#usage section {
+		margin: 0 0 1rem;
+		padding: 1rem;
+		border: 1px solid var(--pz-border);
+		border-radius: var(--pz-radius);
+		background: var(--pz-surface);
+	}
+
+	#usage h2 {
+		margin: 0;
+		color: var(--pz-text-bright);
+		font-size: 1rem;
+		line-height: 1.4;
+	}
+
+	#usage section p {
+		margin: 0.125rem 0 0;
+		font-size: 0.8125rem;
+	}
+
+	.tiles {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		margin: 0 0 1rem;
+	}
+
+	#usage .tiles section {
+		flex: 1 1 9.5rem;
+		margin: 0;
+	}
+
+	#usage .tiles h2 {
+		color: var(--pz-text-muted);
+		font-size: 0.8125rem;
+		font-weight: 400;
+	}
+
+	.figure {
+		display: block;
+		color: var(--pz-text-bright);
+		font-size: 1.75rem;
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		line-height: 1.3;
+	}
+
+	/* The line of people a day. */
+	.line {
+		position: relative;
+		height: 11rem;
+		margin: 0.75rem 0 0;
+		touch-action: pan-y;
+	}
+
+	.line svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+
+	.line .grid {
+		stroke: var(--pz-border);
+	}
+
+	.line .path {
+		fill: none;
+		stroke: var(--pz-focus);
+		stroke-width: 2;
+		stroke-linejoin: round;
+		stroke-linecap: round;
+	}
+
+	.line .wash {
+		fill: var(--pz-focus);
+		opacity: 0.1;
+	}
+
+	.line .dot {
+		fill: var(--pz-focus);
+		stroke: var(--pz-surface);
+		stroke-width: 2;
+	}
+
+	.line .cross {
+		stroke: var(--pz-text-muted);
+	}
+
+	.line text {
+		fill: var(--pz-text-muted);
+		font-size: 0.75rem;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.tip {
+		position: absolute;
+		top: 0;
+		left: 0;
+		padding: 0.25rem 0.5rem;
+		border: 1px solid var(--pz-control-border);
+		border-radius: 4px;
+		background: var(--pz-surface-raised);
+		color: var(--pz-text);
+		font-size: 0.8125rem;
+		line-height: 1.4;
+		pointer-events: none;
+		white-space: nowrap;
+	}
+
+	.tip strong {
+		display: block;
+		color: var(--pz-text-bright);
+	}
+
+	/* Bars with their names in front, the longest first. */
+	.bars {
+		margin: 0.5rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.bars li {
+		padding: 0.3125rem 0;
+	}
+
+	.bars span {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		font-size: 0.875rem;
+	}
+
+	.bars b {
+		color: var(--pz-text-bright);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.bars i {
+		display: block;
+		min-width: 2px;
+		height: 0.375rem;
+		margin: 0.25rem 0 0;
+		border-radius: 0 3px 3px 0;
+		background: var(--pz-focus);
+	}
+
+	#usage details {
+		margin: 0.75rem 0 0;
+		font-size: 0.875rem;
+	}
+
+	#usage summary {
+		display: inline-block;
+		padding: 0.25rem 0;
+		color: var(--pz-link);
+		cursor: pointer;
+	}
+
+	.wide {
+		max-height: 24rem;
+		overflow: auto;
+	}
+
+	#usage table {
+		width: 100%;
+		border-collapse: collapse;
+		font-variant-numeric: tabular-nums;
+	}
+
+	#usage th,
+	#usage td {
+		padding: 0.25rem 0 0.25rem 1rem;
+		border-bottom: 1px solid var(--pz-border);
+		text-align: right;
+	}
+
+	#usage th {
+		color: var(--pz-text-muted);
+		font-weight: 400;
+	}
+
+	#usage th:first-child,
+	#usage td:first-child {
+		padding-left: 0;
+		text-align: left;
+	}
+</style>

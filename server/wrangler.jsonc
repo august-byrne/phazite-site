@@ -13,7 +13,8 @@
 	// How long a mix lasts, and with its last one the link, how long a sound may take to arrive, and how much all songs
 	// together may take: a little less than the 10 GB that cost nothing.
 	"vars": { "LINK_DAYS": "30", "UPLOAD_HOURS": "1", "STORE_GB": "9.5" },
-	// Nor does it take away what is set by hand in the dashboard: UPLOADS, which is "off" to take no new songs.
+	// Nor does it take away what is set by hand in the dashboard: UPLOADS, which is "off" to take no new songs, and
+	// OWNER_KEY, the password for the pages that only whoever runs the server sees.
 	"keep_vars": true,
 
 	// The pages, which `npm run build` makes. All but what they are drawn with goes through the server first.
@@ -26,16 +27,21 @@
 	},
 	// The songs' sound.
 	"r2_buckets": [{ "binding": "SONGS", "bucket_name": "phazite-songs" }],
-	// A small database for each link, and one for what all of them share.
+	// A small database for each link, and one for what all of them share. One for how Phazite is used, and one for where it
+	// stopped.
 	"durable_objects": {
 		"bindings": [
 			{ "name": "LINKS", "class_name": "Link" },
-			{ "name": "DESK", "class_name": "Desk" }
+			{ "name": "DESK", "class_name": "Desk" },
+			{ "name": "USAGE", "class_name": "Usage" },
+			{ "name": "CRASHES", "class_name": "Crashes" }
 		]
 	},
 	"exports": {
 		"Link": { "type": "durable-object", "storage": "sqlite" },
-		"Desk": { "type": "durable-object", "storage": "sqlite" }
+		"Desk": { "type": "durable-object", "storage": "sqlite" },
+		"Usage": { "type": "durable-object", "storage": "sqlite" },
+		"Crashes": { "type": "durable-object", "storage": "sqlite" }
 	},
 	// How much one network may ask for in a minute.
 	"ratelimits": [

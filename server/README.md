@@ -2,6 +2,8 @@
 
 Phazite sends a finished song here and gets a link for it. Whoever has the link hears the song in a browser and leaves notes at exact times, and everyone with the link sees them. A new mix can go to the same link: listeners switch between it and the ones before, and the notes stay. Each mix ends 30 days after it was sent, and the link with its last one: then the song and its notes are deleted. Phazite works without the server: it holds copies only.
 
+Phazite also sends here what its users agree to send, and nothing if they don't: how they used it in a day, which the server adds to everyone's totals (`/usage`), and where it stopped in a crash.
+
 It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The page it shows is the website's listening page (`../src/listen/`).
 
 | Part | What it is |
@@ -9,12 +11,14 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 | `src/index.ts` | The server: every address, and what it does. The other files in `src/` are its parts, and each says at its top what it does. |
 | `src/link.ts` | A link: the mixes of a song on it and its notes, in a small database of its own (a Durable Object), so that one busy song slows no other. |
 | `src/desk.ts` | What the links share: whose they are, how much room they take together, and the reports. One small database, which nobody waits for to listen or to leave notes. |
+| `src/usage.ts` | How Phazite is used, by everyone who sends it: the totals of each day, in a small database. |
+| `src/crashes.ts` | Where Phazite stopped, in its users' reports, in another. |
 | `phazite-songs` | The bucket with the songs' sound (R2), a file for each mix. |
 | `pages/` | The pages people see. `npm run build` makes them into `dist/`. |
 | `src/limits.ts` | How much the server takes, all in one place. |
 | `wrangler.jsonc` | What Cloudflare is to run, and the settings. |
 | `test/` | The tests, which run the server on Cloudflare's own runtime, on this computer. |
-| `browsers/` | How real browsers play a sound from each kind of file (`kinds.mjs`), and a share link's page in them (`page.mjs`). GitHub runs both on Macs, simulated iPhones and Linux (`../.github/workflows/browsers.yml` and `page.yml`). |
+| `browsers/` | How real browsers play a sound from each kind of file (`kinds.mjs`), and a share link's page and the usage page in them (`page.mjs`). GitHub runs both on Macs, simulated iPhones and Linux (`../.github/workflows/browsers.yml` and `page.yml`). |
 
 ## What it knows of people
 
@@ -22,12 +26,14 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 - **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, and whether the song's owner ticked it off. It goes with the link. Phazite keeps what it read of a song's notes on its user's computer, so they stay there after that.
 - **Of a report:** the link's address, the song's title, what was written, and the sender's name and email if they gave them. It stays for 90 days, even if the song goes before.
 - **Of who made what:** the SHA-256 of a random key that Phazite or the browser made. There are no accounts and no cookies.
-- **Of a network:** how much it sent today, under a name that nobody can turn back into an address once the day is over.
+- **Of how Phazite is used:** what a copy of Phazite counted in a day, without a name or an ID: its version, the system it runs on, how long each part of its window was used, how often each command, and whether it crashed. It is added to the totals of that day, and not kept by itself. The totals stay. Everyone sees those of 30 days together, added up anew once a day at most, and only after a day on which at least ten networks sent something: so whoever looks before and after sees what all of these changed together, not what one of them did. Someone who sends made-up numbers from ten networks of their own can still work out what came in a day, though not whose it was. Whoever runs the server sees what has come so far, and can look at the totals of a single day: with few users, those are nearly what each of them sent, without saying who.
+- **Of a crash:** the report, as its sender could read it first: Phazite's version, the system, the day, how long Phazite was open, and where in the code it stopped. It doesn't say whose it is, and of when it came the server keeps the day. It stays for 180 days, and only whoever runs the server reads it.
+- **Of a network:** how much it sent today, of all this, under a name that thousands of addresses share, and that is another one tomorrow.
 
 The server writes down no requests, as a link's address is its key. Cloudflare keeps two things that it can't switch off, for whoever owns the account:
 
-- What was deleted from a database, notes and reports too, can be [brought back for 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api). A sound can't.
-- With an address of its own, the dashboard's security pages show [samples of the requests](https://developers.cloudflare.com/waf/analytics/security-analytics/#sampled-logs) of the last 31 days, with the addresses they came from and asked for.
+- What was deleted from a database, notes and reports too, can be [brought back for 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api), as the whole database can, as it was at any time in them. A sound can't.
+- With an address of its own, the dashboard's security pages show [samples of the requests](https://developers.cloudflare.com/waf/analytics/security-analytics/#sampled-logs) of the last 31 days, with the addresses they came from and asked for. On a day with a single crash report, that can tell where it came from.
 
 ## What a program asks for
 
@@ -76,13 +82,44 @@ A mix of a song, as both `POST` addresses take it (this one has two bars):
 
 The server reads each part and refuses what it doesn't expect. In the sound's file it reads the index, and looks at the first piece, the last and up to eight between, to see that it is Opus and as long as it says. Which those are hangs on the link, so nobody who makes a file can know. The index may have 4 MB: enough for three hours of packets of 20 ms, which Phazite's are.
 
+**What Phazite's users agree to send** goes to two more addresses. It comes without a key, and nothing in it says whose it is.
+
+| Address | What it does |
+|---|---|
+| `POST /api/v1/usage` | Adds what one copy of Phazite counted in a day (below) to that day's totals, and answers 204. One network sends 10 of them in a day. |
+| `GET /api/v1/usage` | Everyone's totals as they were added up last, which the page `/usage` draws: `days`, how many people sent something of each of the 90 days until `to`, and what the 30 days `from` then on come to together: `people`, `crashed`, `versions`, `systems`, `parts` and `commands`. Who used Phazite on three days counts three times in `people`, as nothing says that this was one person. Until a first day on which ten networks sent something, there is nothing in it. |
+| `POST /api/v1/crashes` | Takes a crash report, a text of up to 4,000 letters and 12 KB, and answers 204. One network sends 10 of them in a day. |
+| `GET /api/v1/crashes` | The reports, for whoever runs the server ("Looking after it", below), which the page `/crashes` shows: `groups`, those that stopped at the same place in the same version together, each with `version`, `place`, `count`, the days `first` and `last`, and `texts`, the newest three; and `places`, how many such places there are, of which it has the 200 newest. |
+
+Neither `POST` is taken from a browser, which any site could have send something, and one that is sent again, because no answer came, counts twice.
+
+A day's numbers:
+
+```json
+{
+	"day": "2026-12-29",
+	"version": "0.2.0",
+	"system": "Windows 11",
+	"crashed": false,
+	"minutes": { "playlist": 40, "pianoRoll": 25 },
+	"commands": { "edit.undo": 12, "transport.playStop": 30 }
+}
+```
+
+- `day` is over, and at most 10 days ago. It is the user's own, so it may be over here and not yet elsewhere.
+- `system` is `Windows 11`, `Windows 10`, `Linux` or `macOS`. Any other counts as "Other".
+- `minutes` has the parts of the window that were used, by the names in `src/shown.ts`, each with whole minutes. The server leaves out what it doesn't know.
+- `commands` has what was used, by the IDs that Phazite's commands have, each with how many times. A day has room for every command that the server knows, and for 100 others.
+
+In a crash report the server reads two things, to put those together that belong together: the line `Version: …`, and the first line that names a place in Phazite's own program, such as `  Phazite.exe+0x1a2b3c`, or the first with any place if there is none. The rest it only keeps.
+
 **A refusal** is a status with `error`, a word for the program, and `message`, for whoever writes it:
 
 | Status | `error` | Why |
 |---|---|---|
 | 400 | `bad_request` | Something in it isn't what it has to be. The message says what. |
-| 401 | `no_key` | It needs a key, or the key isn't one. |
-| 403 | `not_yours` | The link or the note belongs to another key. |
+| 401 | `no_key`, `not_owner` | It needs a key, or the key isn't one. Or it needs the password of whoever runs the server. |
+| 403 | `not_yours` | The link or the note belongs to another key. Or another site's page has sent it. |
 | 404 | `not_found` | There is no such link, mix or note, or it has ended. |
 | 405 | `not_allowed` | The address takes other methods. |
 | 409 | `too_many` | There are as many as there may be: links of one key at the same time, or notes on a link. Or a link's notes take as much room as they may. |
@@ -90,7 +127,7 @@ The server reads each part and refuses what it doesn't expect. In the sound's fi
 | 413 | `too_big` | It is larger than the server takes. |
 | 422 | `not_the_sound`, `not_opus` | The file isn't the one that was announced, or isn't Opus. |
 | 429 | `too_often`, `too_much_today` | One network asked too often in a minute, or sent too much in a day. |
-| 503 | `uploads_off`, `try_again` | New songs and mixes are switched off, or something went wrong here. Or nobody hears the link for now: its last mix has gone, and a new one is on its way. |
+| 503 | `uploads_off`, `no_password`, `try_again` | New songs and mixes are switched off, or whoever runs the server hasn't set their password. Or something went wrong here, or nobody hears the link for now: its last mix has gone, and a new one is on its way. |
 | 507 | `full` | All songs together take as much room as they may, or there are as many links as there may be. |
 
 Where waiting helps, `Retry-After` says how many seconds. Copies of Phazite that people have installed go on asking as they do today, so `/api/v1/` keeps meaning what it means: it may learn more, but what works now keeps working.
@@ -102,7 +139,7 @@ You need Node.js 26 or newer. Phazite's logo and icons come from the Phazite rep
 ```sh
 npm ci              # in this folder
 npm run build       # the pages, into dist/; installs the website's packages first if they aren't there
-npm test            # the server on Cloudflare's own runtime, about 20 seconds
+npm test            # the server on Cloudflare's own runtime, less than a minute
 npm run check       # the types, of the server and of the listening page's scripts
 npx wrangler dev    # the server at http://localhost:8787, with a bucket and databases of its own in .wrangler/
 ```
@@ -129,7 +166,7 @@ The build needs Node.js 26, which `.node-version` asks for, here and at the top 
 
 Do so before Phazite uses the server: links that people have sent keep the address they were made with. And only an address of its own can have a guard in front, which turns a network away before the server is asked. Under the domain's [Security rules](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules), choose **Create rule > Rate limiting rules**. The free plan has [one](https://developers.cloudflare.com/waf/rate-limiting-rules/), which counts for 10 seconds and blocks for 10: 100 requests, for paths that start with `/api/` or `/s/`.
 
-**The version before:** the project's **Deployments** lists all of them, and **Rollback** puts one back online at once. It brings back the settings of that time, `UPLOADS` too, so look at them afterwards. Never go back past a version that added a step to `src/link-tables.ts` or `src/desk-tables.ts`: it changed the databases, and the server from before can't read them, so no link would work until the newer one is back. Put a corrected version online instead.
+**The version before:** the project's **Deployments** lists all of them, and **Rollback** puts one back online at once. It brings back the settings of that time, `UPLOADS` too, so look at them afterwards. Never go back past a version that added a step to the databases' tables (`src/link-tables.ts`, `src/desk-tables.ts`, and `steps` in `src/usage.ts` and `src/crashes.ts`): the server from before can't read them, so no link would work until the newer one is back. Put a corrected version online instead. Past one that added a kind of database, Cloudflare doesn't go back at all.
 
 ## Looking after it
 
@@ -139,9 +176,15 @@ Do so before Phazite uses the server: links that people have sent keep the addre
 
 **Reports.** Each song's page has a link to report it. The reports are in the dashboard under **Durable Objects > Desk > Data Studio**, in the object named `desk`, table `reports`. Setting `remove` to 1 there takes the link down within the hour. The server sends no messages yet, so somebody has to look.
 
+**Crash reports.** They are at `https://<the server's address>/crashes`, for whoever has the password. To set it, choose **Add** under **Settings > Variables and Secrets**, then the type **Secret**, the name `OWNER_KEY`, and as its value 20 letters or more that nobody can guess, and choose **Deploy**. Keep the password somewhere else too, as Cloudflare never shows it again. The browser asks for a name, which may be anything, and for the password, and keeps both until it is closed. Until there is a password, reports are kept, and nobody can read them: the page says so. It tells the version and the place in Phazite's program where it stopped, not the name of what is there.
+
+**How Phazite is used.** The same password opens `/usage/all`: the page that everyone sees at `/usage`, but with all that has come so far. With few users that one changes seldom, or never.
+
+**The names of Phazite's commands** on these pages are from Phazite's repository, as the server was built. After a new version of Phazite, build the server once more (**Deployments > View Build History > Retry build**), or the page counts the new commands without a name.
+
 **What it costs.** Nothing at first: Cloudflare's free plan has [100,000 requests a day](https://developers.cloudflare.com/workers/platform/limits/) and [10 GB of files](https://developers.cloudflare.com/r2/pricing/), and downloads are free. `STORE_GB` keeps the songs below those 10 GB. What can cost something is storing files more than a million times a month, which takes somebody who means harm: at the very most about $9 a month. A [budget alert](https://developers.cloudflare.com/billing/manage/budget-alerts/) tells of that, and stops nothing.
 
-**What uses up the free plan.** Opening a link takes three requests, and its notes are asked for twice a minute while someone listens. That makes about 10 for a song, or more if the listener jumps around in a long one, so the day's 100,000 are enough for thousands of listeners. But those that the server refuses count as well, and one computer that asks without a pause uses up the day within minutes. From then on nobody hears a song until midnight, UTC, and nothing is lost or charged. The guard above slows such a computer down. What ends it is the paid plan, from $5 a month, with [far higher limits](https://developers.cloudflare.com/workers/platform/pricing/). After the switch:
+**What uses up the free plan.** Opening a link takes three requests, and its notes are asked for twice a minute while someone listens. That makes about 10 for a song, or more if the listener jumps around in a long one, and one a day for each copy of Phazite whose user agreed to send its numbers, so the day's 100,000 are enough for thousands of listeners. But those that the server refuses count as well, and one computer that asks without a pause uses up the day within minutes. From then on nobody hears a song until midnight, UTC, and nothing is lost or charged. The guard above slows such a computer down. What ends it is the paid plan, from $5 a month, with [far higher limits](https://developers.cloudflare.com/workers/platform/pricing/). After the switch:
 
 - Build the server once more (**Deployments > View Build History > Retry build**): only what goes online then may [compute for longer](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).
 - Raise `STORE_GB`, and `links` in `src/limits.ts`, which keeps the databases within the free plan's 5 GB.

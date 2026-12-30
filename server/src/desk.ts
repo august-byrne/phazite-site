@@ -7,6 +7,7 @@ import { retryable } from 'cloudflare:durable-objects';
 import { DurableObject } from 'cloudflare:workers';
 import { steps } from './desk-tables.ts';
 import { limits } from './limits.ts';
+import { beginDay, nameNetwork } from './networks.ts';
 import type { Report } from './note.ts';
 import type { Reason } from './refusal.ts';
 import { prepareTables } from './tables.ts';
@@ -131,22 +132,15 @@ export class Desk extends DurableObject<Env> {
 
 	/** Forgets what networks did before today, and reports of long ago. */
 	forgetPast(now: number) {
-		const day = new Date(now).toISOString().slice(0, 10);
 		this.ctx.storage.transactionSync(() => {
-			if (this.sql.exec('SELECT 1 FROM today WHERE day = ?', day).toArray().length > 0) return;
-			this.sql.exec('DELETE FROM networks');
-			this.sql.exec('DELETE FROM today');
-			this.sql.exec('INSERT INTO today VALUES (?, ?)', day, crypto.randomUUID());
-			this.sql.exec('DELETE FROM reports WHERE made < ?', now - limits.reportDays * 24 * hour);
+			if (beginDay(this.sql, now) !== undefined)
+				this.sql.exec('DELETE FROM reports WHERE made < ?', now - limits.reportDays * 24 * hour);
 		});
 	}
 
-	/** What stands for a network until the day is over. After that nobody can tell which one it was. */
 	private async nameNetwork(address: string) {
 		this.forgetPast(Date.now());
-		const { salt } = this.sql.exec<{ salt: string }>('SELECT salt FROM today').one();
-		const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt} ${address}`));
-		return new Uint8Array(hash).toHex().slice(0, 32);
+		return nameNetwork(this.sql, address);
 	}
 
 	private add(query: string, ...values: string[]) {

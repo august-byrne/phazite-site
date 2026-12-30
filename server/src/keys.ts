@@ -24,10 +24,11 @@ export async function readKey(request: Request) {
 	return key;
 }
 
-/** The same, or undefined for a request without one. */
+/** The same, or undefined for a request without one. The password of whoever runs the server (owner.ts) is none, which their
+browser sends with everything. */
 export async function findKey(request: Request) {
 	const header = request.headers.get('Authorization');
-	if (header === null) return undefined;
+	if (header === null || /^Basic /i.test(header)) return undefined;
 	const key = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(header)?.[1];
 	if (!key) throw new Refusal('no_key', 'A key is 32 random bytes, written as base64url: 43 letters.');
 	const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));

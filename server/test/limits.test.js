@@ -50,7 +50,8 @@ test('one network sends so much in a day, whatever keys it uses, and nobody can 
 	const before = new Set((await askDesk('SELECT network FROM networks')).map(({ network }) => network));
 	assert.equal(await tryToMake(makePerson({ network })), 'made');
 	const [row] = (await askDesk('SELECT * FROM networks')).filter(({ network }) => !before.has(network));
-	assert.match(row.network, /^[0-9a-f]{32}$/);
+	// Thousands of addresses have the same.
+	assert.match(row.network, /^[0-9a-f]{5}$/);
 	assert.equal(row.mixes, 1);
 	await askDesk('UPDATE networks SET mixes = 60 WHERE network = ?', row.network);
 	assert.equal(await tryToMake(makePerson({ network })), '429 too_much_today');
@@ -122,8 +123,10 @@ test('every address that people and Phazite ask for has its limit', async () => 
 	const [page, api] = [`/s/${link.id}`, `/api/v1/links/${link.id}`];
 	const note = `${api}/notes/12345678`;
 	const making = ['POST /api/v1/links', 'GET /api/v1/links', `POST ${api}/mixes`, `PUT ${api}/mixes/1/sound`];
+	making.push('POST /api/v1/usage', 'POST /api/v1/crashes', 'GET /api/v1/crashes', 'GET /crashes', 'GET /usage/all');
 	const writing = [`DELETE ${api}`, `DELETE ${api}/mixes/1`, `PUT ${note}`, `DELETE ${note}`, `PUT ${note}/done`];
 	const reading = [`GET ${api}`, `GET ${api}/song`, `GET ${api}/notes`, `GET ${page}`, `GET ${page}/1.m4a`];
+	reading.push('GET /usage', 'GET /api/v1/usage');
 	const all = [
 		[...making, `POST ${page}/report`],
 		[...writing, `DELETE ${note}/done`],

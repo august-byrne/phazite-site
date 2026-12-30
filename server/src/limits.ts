@@ -47,4 +47,34 @@ export const limits = {
 	reportsPerLink: 20,
 	reports: 5000,
 	reportDays: 90,
+
+	/** What a copy of Phazite counted in a day (usage.ts), in bytes of JSON, and what of it: how many parts of the window,
+	how many commands, and how often it says one was used at the most. */
+	usageBytes: 32 * 1024,
+	usageParts: 30,
+	usageCommands: 500,
+	usageTimes: 100_000,
+	/** How long ago a day may be that is sent now. */
+	usageDays: 10,
+	/** What one network sends in a day. */
+	usagePerDay: 10,
+	/** How many commands that this server doesn't know have room in a day's totals, and how many versions. */
+	usageNames: 100,
+	usageVersions: 50,
+	/** How many networks must have sent something in one day before everyone sees new totals. */
+	usageTogether: 10,
+	/** How far back the page goes that shows them, and what it adds up. */
+	usageDaysShown: 90,
+	usageDaysAdded: 30,
+
+	/** A crash report (crashes.ts), in bytes and in letters. */
+	crashBytes: 12 * 1024,
+	crashText: 4000,
+	crashes: 5000,
+	crashesPerDay: 10,
+	crashDays: 180,
+	/** How many places the page has room for. */
+	crashGroups: 200,
+	/** A password that nobody finds by trying has at least so many letters. */
+	shortestOwnerKey: 20,
 } as const;

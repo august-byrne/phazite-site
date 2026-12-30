@@ -7,7 +7,7 @@ import { answerPage } from './answers.ts';
 import type { ShownSong } from './link.ts';
 import type { Reason } from './refusal.ts';
 
-type Page = 'song' | 'report' | 'reported' | 'gone' | 'trouble';
+type Page = 'song' | 'report' | 'reported' | 'gone' | 'trouble' | 'usage' | 'crashes';
 
 /** What a page says of why something can't be done, where that isn't the server's fault. */
 const words: Partial<Record<Reason, string>> = {
@@ -17,6 +17,9 @@ const words: Partial<Record<Reason, string>> = {
 	full: 'We can’t take more reports for now. Try again in a few days.',
 	bad_request: 'Your report has no text. Go back and write what is wrong.',
 	too_big: 'Your report is too long. Go back and shorten it.',
+	not_owner: 'This page is only for whoever runs this server.',
+	no_password:
+		'This page opens with a password of at least 20 letters, and none is set. Whoever runs this server sets it at Cloudflare, as the secret OWNER_KEY.',
 };
 
 /** A link's song as JSON, as the listening page's scripts read it (Song, src/listen/song.ts). */
@@ -46,9 +49,14 @@ export async function showSong(env: Env, id: string, song: ShownSong) {
 			.on('#ends', write(formatDay(ends)))
 			.on('#report', set({ href: `/s/${id}/report` }))
 			.on('audio', set({ src: getSoundAddress(id, number) }))
-			// A script's text ends at the first "</script", whatever it is in.
-			.on('#data', { element: (place) => void place.setInnerContent(data.replaceAll('<', '\\u003c'), { html: true }) })
+			.on('#data', writeData(data))
 	);
+}
+
+/** The page with everyone's usage numbers, whose script draws them from this JSON. `when` says instead of what the page
+says by itself which ones they are. */
+export async function showUsage(env: Env, data: string, when?: string) {
+	return fill(env, 'usage', 200, (page) => (when ? page.on('#when', write(when)) : page).on('#data', writeData(data)));
 }
 
 export async function showReportForm(env: Env, id: string, title: string) {
@@ -65,18 +73,30 @@ export async function showPage(env: Env, name: Page, status: number) {
 }
 
 /** Says to whoever sees it why something can't be done. */
-export async function showTrouble(env: Env, reason: Reason, status: number) {
+export async function showTrouble(env: Env, reason: Reason, status: number, headers: Record<string, string>) {
 	const why = words[reason];
-	return fill(env, 'trouble', status, (page) => (why ? page.on('#why', write(why)) : page));
+	return fill(env, 'trouble', status, (page) => (why ? page.on('#why', write(why)) : page), headers);
 }
 
-async function fill(env: Env, name: Page, status: number, prepare: (page: HTMLRewriter) => HTMLRewriter) {
+async function fill(
+	env: Env,
+	name: Page,
+	status: number,
+	prepare: (page: HTMLRewriter) => HTMLRewriter,
+	headers: Record<string, string> = {}
+) {
 	const page = await env.PAGES.fetch(`https://pages/${name}.html`);
 	if (!page.ok) throw new Error(`There is no page ${name}.`);
 	const nonce = crypto.getRandomValues(new Uint8Array(16)).toBase64();
 	// Only for what the page was built with: what is written into it here isn't gone through again.
 	const rewriter = prepare(new HTMLRewriter()).on('script, style', set({ nonce }));
-	return answerPage(rewriter.transform(page).body, nonce, status);
+	return answerPage(rewriter.transform(page).body, nonce, status, headers);
+}
+
+function writeData(json: string) {
+	// A script's text ends at the first "</script", whatever it is in.
+	const text = json.replaceAll('<', '\\u003c');
+	return { element: (place: Element) => void place.setInnerContent(text, { html: true }) };
 }
 
 function write(text: string) {

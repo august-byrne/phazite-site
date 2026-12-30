@@ -26,7 +26,7 @@ export function answerText(text: string | null, status = 200, headers: Record<st
 }
 
 /** A page, whose own scripts and styles are those from the server and those with this nonce. */
-export function answerPage(body: BodyInit | null, nonce: string, status = 200) {
+export function answerPage(body: BodyInit | null, nonce: string, status = 200, headers: Record<string, string> = {}) {
 	return answer(body, status, {
 		'Content-Type': 'text/html; charset=utf-8',
 		'Cache-Control': 'private, no-cache',
@@ -44,6 +44,7 @@ export function answerPage(body: BodyInit | null, nonce: string, status = 200) {
 		].join('; '),
 		'Cross-Origin-Opener-Policy': 'same-origin',
 		'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+		...headers,
 	});
 }
 
