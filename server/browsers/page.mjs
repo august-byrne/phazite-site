@@ -65,11 +65,9 @@ const look = `
 	const chosen = document.querySelector('#mixes :checked + .name').textContent;
 	return { chosen, at: document.querySelector('#sound').currentTime };`;
 
-/** Has the page keep what happens on it, the presses and what its player says: window.happened. And count the presses. */
+/** Has the page keep what happens on it, the presses and what its player says: window.happened. */
 function keepWatch() {
 	window.happened = [];
-	window.presses = 0;
-	document.addEventListener('click', () => (window.presses += 1), true);
 	const sound = document.querySelector('#sound');
 	const player = 'play playing pause waiting stalled suspend error seeking seeked loadstart loadedmetadata canplay ended';
 	const fingers = 'touchstart touchend touchcancel click contextmenu selectstart';
@@ -123,33 +121,7 @@ test('a share link in a real browser', async (t) => {
 		const slider = document.querySelector('#place');
 		slider.value = String(arguments[0]);
 		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
-	/** The ways to press something, the first that a browser takes being its own: the driver's click may leave the finger of a
-	simulated iPhone where it is, which makes no press. What a script presses doesn't let the page be heard. */
-	const ways = [['a click', browser.click]];
-	if (process.argv[2].startsWith('iphone')) {
-		const lifted = (press) => async (selector) => {
-			await press(selector);
-			await browser.lift();
-		};
-		ways.push(['a click and the finger lifted', lifted(browser.click)]);
-		ways.push(['a tap', browser.tap], ['a tap and the finger lifted', lifted(browser.tap)]);
-		ways.push(['a script', (selector) => browser.run('document.querySelector(arguments[0]).click();', selector)]);
-	}
-	const press = async (selector) => {
-		while (ways.length > 0) {
-			const [name, way] = ways[0];
-			await browser.run('window.presses = 0;');
-			await way(selector);
-			for (let wait = 0; wait < 30; wait += 1) {
-				if (await browser.run('return window.presses')) return;
-				await pause(100);
-			}
-			t.diagnostic(`No press arrives at ${selector} by ${name}.`);
-			ways.shift();
-		}
-		throw new Error(`No press arrives at ${selector}.`);
-	};
-	const choose = (mix) => press(`#mixes label:nth-of-type(${3 - mix})`);
+	const choose = (mix) => browser.click(`#mixes label:nth-of-type(${3 - mix})`);
 	const open = async () => {
 		await browser.open(link.page);
 		await browser.run(`(${keepWatch})()`);
@@ -173,19 +145,9 @@ test('a share link in a real browser', async (t) => {
 
 	await open();
 
-	await part('a press plays it', async (t) => {
-		await press('#play');
-		try {
-			await isPlaying(0.3);
-		} catch {
-			// A simulated iPhone plays nothing that can be heard. It keeps the rest of the rules for a song without sound too.
-			await say(t);
-			t.diagnostic('It plays nothing by a press. The rest is without sound.');
-			await open();
-			await browser.run("document.querySelector('#sound').muted = true;");
-			await press('#play');
-			await isPlaying(0.3);
-		}
+	await part('a press plays it', async () => {
+		await browser.click('#play');
+		await isPlaying(0.3);
 	});
 
 	await part('it plays on in the other mix, from the same bar', async () => {
@@ -214,9 +176,9 @@ test('a share link in a real browser', async (t) => {
 			}
 			return browser.run('return window.loudest;');
 		};
-		await press('#play');
+		await browser.click('#play');
 		if ((await change()) > -80) return t.skip('it hands on to the page what it only gets ready');
-		await press('#play');
+		await browser.click('#play');
 		const loudest = await change();
 		assert.ok(loudest < -80, `It is heard at ${loudest} dB.`);
 		// It is there to be heard, though.
@@ -226,9 +188,9 @@ test('a share link in a real browser', async (t) => {
 
 	await part('a note is where the song is', async () => {
 		await goToBar(9);
-		await press('#add');
+		await browser.click('#add');
 		await browser.type('#note-text', 'Louder here');
-		await press('#writing [type=submit]');
+		await browser.click('#writing [type=submit]');
 		await browser.waitFor("return document.querySelector('#count').textContent === '1'");
 		await browser.waitFor("return !Object.keys(localStorage).some((name) => name.startsWith('phazite-unsent-'))");
 		const { notes } = await (await maker('GET', `/api/v1/links/${link.id}/notes`)).json();

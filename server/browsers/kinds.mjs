@@ -136,7 +136,7 @@ try {
 	console.log('wrong, how far the sound that is heard is from there, and how fast the time goes on.\n');
 	console.log(`| File | Says it has | ${places.map((place) => `To ${place} s`).join(' | ')} |`);
 	console.log(`|---|---|${places.map(() => '---|').join('')}`);
-	// A simulated iPhone plays nothing that can be heard, but it goes to a place all the same.
+	// What a press doesn't play may still say how it goes to a place.
 	const starts = { '': () => browser.click('#play'), ' without sound': () => browser.run('window.playMuted()') };
 	const lines = Object.keys(kinds).flatMap((name) => Object.keys(starts).map((how) => ({ name, how })));
 	const played = new Set();
