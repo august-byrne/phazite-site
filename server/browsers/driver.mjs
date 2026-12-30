@@ -24,6 +24,19 @@ const browsers = {
 	},
 };
 
+/** Has the page say of the next press how long the finger was there, and whether it counted as a press: window.press. */
+const watchPress = `
+	const press = (window.press = { time: 0, counts: false });
+	const once = (kind, work) => document.addEventListener(kind, work, { capture: true, once: true });
+	once('touchstart', ({ timeStamp }) => (press.time -= timeStamp));
+	once('touchend', ({ timeStamp }) => (press.time += timeStamp));
+	once('click', () => (press.counts = true));`;
+
+/** Whether the phone took it for holding, which is no press. It says so after a while, as a press takes a moment. */
+const wasHeld = `
+	const [say] = arguments;
+	setTimeout(() => say(!window.press.counts && window.press.time > 500), 500);`;
+
 /** Switches a simulated iPhone on, with the newest iOS there is, or the newest that starts with these numbers. */
 function startPhone(version = '') {
 	const list = execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8' });
@@ -104,9 +117,16 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 			runLater: (script, ...args) => post('/execute/async', { script, args }),
 			async click(selector) {
 				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
-				await post(`/element/${element}/click`);
-				// On a simulated iPhone the finger rests there until the next call, which makes no press of it.
-				if (phone) await call('DELETE', `${session}/actions`);
+				const press = () => post(`/element/${element}/click`);
+				if (!phone) return press();
+				// A busy Mac may take seconds to lift the simulated iPhone's finger: then it presses again.
+				for (let isHeld = true, tries = 0; isHeld && tries < 5; tries += 1) {
+					await post('/execute/sync', { script: watchPress, args: [] });
+					await press();
+					// The finger rests there until the next call.
+					await call('DELETE', `${session}/actions`);
+					isHeld = await post('/execute/async', { script: wasHeld, args: [] });
+				}
 			},
 			async type(selector, text) {
 				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
