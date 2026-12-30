@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { describeSong, writeSong } from '../test/mp4.js';
 import { makeSong, startServer } from '../test/share.js';
 import { startBrowser } from './driver.mjs';
 
@@ -21,17 +22,37 @@ const lengths = [2, 2.4];
 /** What a mix starts with, for a tenth of a second, and nothing else has: a tone of so many Hz. */
 const first = 5000;
 
+/** The packets of sound in an Ogg file: all but the first two, which say what it has. */
+function readPackets(ogg) {
+	const packets = [];
+	const parts = [];
+	for (let page = 0; page < ogg.length; ) {
+		let at = page + 27 + ogg[page + 26];
+		for (const length of ogg.subarray(page + 27, at)) {
+			parts.push(ogg.subarray(at, at + length));
+			at += length;
+			// A packet's last part is the first that isn't full.
+			if (length < 255) packets.push(Buffer.concat(parts.splice(0)));
+		}
+		page = at;
+	}
+	return packets.slice(2);
+}
+
+/** A mix in a file like Phazite's: what ffmpeg says in an MP4 file of where the song starts hangs on its version. */
 function makeMix(folder, name, barLength) {
-	const file = path.join(folder, 'mix.m4a');
+	const file = path.join(folder, 'mix.opus');
 	const seconds = bars * barLength;
 	const tone = `if(lt(t,0.1),0.5*sin(2*PI*${first}*t),0.2*sin(2*PI*330*t))`;
 	const source = ['-f', 'lavfi', '-i', `aevalsrc='${tone}|${tone}':s=48000:d=${seconds}`];
-	const sound = ['-c:a', 'libopus', '-b:a', '256k', '-movflags', '+faststart', '-f', 'mp4', file];
-	execFileSync('ffmpeg', ['-v', 'error', '-y', ...source, ...sound], { stdio: 'inherit' });
+	execFileSync('ffmpeg', ['-v', 'error', '-y', ...source, '-c:a', 'libopus', '-b:a', '256k', file], { stdio: 'inherit' });
+	const song = describeSong({ seconds });
+	const packets = readPackets(readFileSync(file)).slice(0, song.packets.length);
+	assert.equal(packets.length, song.packets.length);
 	return makeSong({
 		seconds,
 		mix: name,
-		file: readFileSync(file),
+		file: writeSong({ ...song, packets }),
 		bars: Array.from({ length: bars + 1 }, (_, bar) => bar * barLength),
 		waveform: Buffer.alloc(bars * 8, 100).toString('base64'),
 	});
