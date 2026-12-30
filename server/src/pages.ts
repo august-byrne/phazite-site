@@ -53,10 +53,11 @@ export async function showSong(env: Env, id: string, song: ShownSong) {
 	);
 }
 
-/** The page with everyone's usage numbers, whose script draws them from this JSON. `when` says instead of what the page
-says by itself which ones they are. */
+/** The page with everyone's usage numbers, whose script draws them from this JSON. With `when`, which says which ones they
+are, it has those that only whoever runs the server sees, and no browser keeps it. */
 export async function showUsage(env: Env, data: string, when?: string) {
-	return fill(env, 'usage', 200, (page) => (when ? page.on('#when', write(when)) : page).on('#data', writeData(data)));
+	const prepare = (page: HTMLRewriter) => (when ? page.on('#when', write(when)) : page).on('#data', writeData(data));
+	return fill(env, 'usage', 200, prepare, when ? { 'Cache-Control': 'no-store' } : {});
 }
 
 export async function showReportForm(env: Env, id: string, title: string) {

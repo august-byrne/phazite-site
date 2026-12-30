@@ -304,8 +304,12 @@ test('what networks sent is forgotten once the day is over, and reports after 90
 	assert.ok((await askDesk('SELECT * FROM networks')).length > 0);
 	await runHourly(Date.now() + day);
 	assert.deepEqual(await askDesk('SELECT * FROM networks'), []);
-	const kept = (await askDesk('SELECT link FROM reports')).map(({ link }) => link);
+	const getKept = async () => (await askDesk('SELECT link FROM reports')).map(({ link }) => link);
+	const kept = await getKept();
 	assert.ok(!kept.includes('old') && kept.includes('new'));
+	// Also after a day on which nobody sent anything.
+	await runHourly(Date.now() + 11 * day);
+	assert.ok(!(await getKept()).includes('new'));
 });
 
 //======================================================================================================================

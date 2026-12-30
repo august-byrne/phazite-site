@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// How Phazite is used: what it sends of a day, that only everyone's totals stay, and what anyone may see of them, in which
-// nobody's own numbers show.
+// How Phazite is used: what it sends of a day, that only everyone's totals stay, and what anyone may see of them, and when.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -115,6 +114,24 @@ test('what everyone sees changes once a day, and only after a day on which ten n
 	await forget();
 });
 
+test('what ten networks sent shows as soon as someone sends something on another day', async () => {
+	for (let sent = 0; sent < 10; ++sent) assert.equal((await send(count({ day: getDay(3) }))).status, 204);
+	assert.equal((await getShown()).people, 0);
+	await askUsage("UPDATE today SET day = '2020-01-01'");
+	assert.equal((await send(count({ day: getDay(2) }))).status, 204);
+	assert.deepEqual((await getShown()).days, [{ day: getDay(3), people: 10 }]);
+	await forget();
+});
+
+test('a job that runs late takes no day back', async () => {
+	assert.equal((await send(count())).status, 204);
+	const [today] = await askUsage('SELECT * FROM today');
+	await runHourly(Date.now() - milliseconds);
+	assert.deepEqual(await askUsage('SELECT * FROM today'), [today]);
+	assert.equal((await askUsage('SELECT * FROM networks')).length, 1);
+	await forget();
+});
+
 test('the numbers of someone who is alone with them show to whoever runs the server, and to nobody else', async () => {
 	const user = makeUser();
 	const nothing = await getShown();
@@ -133,7 +150,7 @@ test('the numbers of someone who is alone with them show to whoever runs the ser
 	}
 	const answer = await ask(ownerKey);
 	assert.equal(answer.status, 200);
-	assert.equal(answer.headers.get('Cache-Control'), 'private, no-cache');
+	assert.equal(answer.headers.get('Cache-Control'), 'no-store');
 	const page = await answer.text();
 	const { days, to, people, crashed } = readData(page);
 	// Yesterday's too, though not all of them has come.
@@ -141,6 +158,7 @@ test('the numbers of someone who is alone with them show to whoever runs the ser
 	// It says which numbers these are.
 	assert.match(page, /This is all that has come so far/);
 	assert.ok(!page.includes('It changes once a day at most'));
+	assert.deepEqual(await getShown(), nothing);
 	await forget();
 });
 
@@ -306,6 +324,7 @@ test('the page has the same numbers, for everyone', async () => {
 	const page = await makeUser()('GET', '/usage');
 	assert.equal(page.status, 200);
 	assert.match(page.headers.get('Content-Type'), /^text\/html/);
+	assert.equal(page.headers.get('Cache-Control'), 'private, no-cache');
 	const text = await page.text();
 	assert.equal(readData(text).people, 1);
 	assert.deepEqual(readData(text), await getShown());
@@ -327,18 +346,20 @@ test('the page draws what there is, and says so where there is nothing', async (
 
 	const used = {
 		...nothing,
-		...{ days: [{ day: '2026-11-20', people: 4 }], from: '2026-11-29', to: '2026-12-28', people: 8, crashed: 2 },
-		versions: [{ version: '0.2.0', people: 8, crashed: 2 }],
-		systems: [{ system: 'Linux', people: 8 }],
-		parts: [{ part: 'mixer', people: 8, minutes: 720 }],
-		commands: [{ command: 'edit.undo', people: 4, times: 10 }],
+		days: ['2026-11-20', '2026-12-01', '2026-12-28'].map((day) => ({ day, people: 30 })),
+		...{ from: '2026-11-29', to: '2026-12-28', people: 60, crashed: 15 },
+		versions: [{ version: '0.2.0', people: 60, crashed: 15 }],
+		systems: [{ system: 'Linux', people: 60 }],
+		parts: [{ part: 'mixer', people: 60, minutes: 5400 }],
+		commands: [{ command: 'edit.undo', people: 30, times: 75 }],
 	};
 	const { titles, figures } = await draw(used);
 	assert.deepEqual(titles.slice(3), ['People a day', 'Where the time goes', 'Commands', 'Versions', 'Systems']);
-	assert.deepEqual(figures, ['0', '1 h 30 min', '75%']);
+	// Sixty on two of the thirty days.
+	assert.deepEqual(figures, ['2', '1 h 30 min', '75%']);
 
 	// After thirty days without any, the days before still show, and no figure is made of nothing.
-	const paused = await draw({ ...nothing, days: used.days, from: used.from, to: used.to });
+	const paused = await draw({ ...nothing, days: used.days.slice(0, 1), from: used.from, to: used.to });
 	assert.match(paused.text, /^There are no numbers from the 30 days until Dec 28, 2026\./);
 	assert.deepEqual([paused.titles, paused.figures], [['People a day'], []]);
 	assert.ok(!paused.text.includes('NaN'));

@@ -2,10 +2,11 @@
 // What networks did today, each under a name that says of none which it is. The databases that count by networks each have
 // these two tables for it: "today", with the day and its salt, and "networks".
 
-/** Forgets what networks did before today, if that is still to do, which is once a day. Says how many there were then. */
+/** Forgets what networks did before today, if that is still to do, which is once a day. Says how many there were then. The
+job of an hour that is over, when it runs late, takes no day back. */
 export function beginDay(sql: SqlStorage, now: number) {
 	const day = new Date(now).toISOString().slice(0, 10);
-	if (sql.exec('SELECT 1 FROM today WHERE day = ?', day).toArray().length > 0) return undefined;
+	if (sql.exec('SELECT 1 FROM today WHERE day >= ?', day).toArray().length > 0) return undefined;
 	const { networks } = sql.exec<{ networks: number }>('SELECT count(*) AS networks FROM networks').one();
 	sql.exec('DELETE FROM networks');
 	sql.exec('DELETE FROM today');
