@@ -10,6 +10,8 @@ on:
       - server/browsers/driver.mjs
       - server/browsers/page.mjs
       - server/components/usage.ts
+      - server/src/live.ts
+      - src/listen/live.ts
       - src/listen/player.ts
       - .github/workflows/page.yml
   workflow_dispatch:

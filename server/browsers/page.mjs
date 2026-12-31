@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a share link with two mixes in a real browser, from the server as Cloudflare runs it, and does what a listener does:
-// plays the song, goes to a bar, changes the mix and leaves a note. It is for what no other browser says: whether the song
-// goes on without another press once the mix is changed, which a phone may refuse, and whether nothing is heard then of how
-// that mix starts. And it opens the page with everyone's usage numbers, which its script draws.
+// plays the song, goes to a bar, changes the mix, leaves a note and replies to it. It is for what no other browser says:
+// whether the song goes on without another press once the mix is changed, which a phone may refuse, whether nothing is heard
+// then of how that mix starts, and whether the page hears at once of what others write. And it opens the page with
+// everyone's usage numbers, which its script draws.
 // What fails says what happened on the page until then, and leaves a picture in the folder that PICTURES names, if one is.
 // Needs ffmpeg and the server's pages (`npm run build`). Usage: node browsers/page.mjs <safari, iphone, iphone-18, firefox
 // or webkit>
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,6 +111,15 @@ function listen(done) {
 	}, 500);
 }
 
+/** Has the page keep when each reply to the open note came to show, by the computer's clock: window.shown. */
+function watchReplies() {
+	const card = document.querySelector('#card');
+	window.shown = {};
+	new MutationObserver(() => {
+		for (const { textContent } of card.querySelectorAll('.replies .text')) window.shown[textContent] ??= Date.now();
+	}).observe(card, { characterData: true, childList: true, subtree: true });
+}
+
 test('a share link in a real browser', async (t) => {
 	const folder = mkdtempSync(path.join(os.tmpdir(), 'page-'));
 	t.after(() => rmSync(folder, { recursive: true }));
@@ -128,6 +139,12 @@ test('a share link in a real browser', async (t) => {
 		slider.value = String(arguments[0]);
 		slider.dispatchEvent(new Event('input', { bubbles: true }));`, bar);
 	const choose = (mix) => browser.click(`#mixes label:nth-of-type(${3 - mix})`);
+	const notes = `/api/v1/links/${link.id}/notes`;
+	/** What the server has, once it has all that the page sends. */
+	const getNotes = async () => {
+		await browser.waitFor("return !Object.keys(localStorage).some((name) => name.startsWith('phazite-unsent-'))");
+		return (await (await maker('GET', notes)).json()).notes;
+	};
 	const open = async () => {
 		await browser.open(link.page);
 		await browser.run(`(${keepWatch})()`);
@@ -201,12 +218,34 @@ test('a share link in a real browser', async (t) => {
 		await browser.type('#note-text', 'Louder here');
 		await browser.click('#writing [type=submit]');
 		await browser.waitFor("return document.querySelector('#count').textContent === '1'");
-		await browser.waitFor("return !Object.keys(localStorage).some((name) => name.startsWith('phazite-unsent-'))");
-		const { notes } = await (await maker('GET', `/api/v1/links/${link.id}/notes`)).json();
-		assert.equal(notes.length, 1);
-		assert.equal(notes[0].text, 'Louder here');
-		assert.equal(notes[0].version, 'First mix');
-		assert.ok(Math.abs(notes[0].bar - 9) < 0.5, `It is at bar ${notes[0].bar}.`);
+		const [note, ...others] = await getNotes();
+		assert.equal(others.length, 0);
+		assert.equal(note.text, 'Louder here');
+		assert.equal(note.version, 'First mix');
+		assert.ok(Math.abs(note.bar - 9) < 0.5, `It is at bar ${note.bar}.`);
+	});
+
+	await part('what others write is there at once', async () => {
+		const [note] = await getNotes();
+		await browser.run(`(${watchReplies})()`);
+		// A page that only asks now and then has the second half a minute after the first.
+		for (const text of ['Will do', 'Done']) {
+			const sent = Date.now();
+			const body = { text, name: 'Cleo' };
+			assert.equal((await maker('PUT', `${notes}/${note.id}/replies/${randomUUID()}`, { body })).status, 200);
+			const shown = await browser.waitFor('return window.shown[arguments[0]]', text);
+			if (text === 'Done') assert.ok(shown - sent < 15_000, `It shows after ${shown - sent} ms.`);
+		}
+	});
+
+	await part('a reply is written under its note', async () => {
+		await browser.click('#card .reply');
+		await browser.type('#card textarea', 'Thank you');
+		await browser.click('#card [type=submit]');
+		await browser.waitFor("return window.shown['Thank you']");
+		const [{ replies }] = await getNotes();
+		const what = replies.map(({ text, isFromOwner }) => [text, isFromOwner]);
+		assert.deepEqual(what, [['Will do', true], ['Done', true], ['Thank you', false]]);
 	});
 
 	await part("everyone's usage numbers are drawn", async () => {
