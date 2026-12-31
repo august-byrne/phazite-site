@@ -29,7 +29,7 @@ test('everyone with the link sees every note, and which are theirs', async () =>
 	const { note } = await answer.json();
 	const { made, bar, ...rest } = note;
 	const about = { mix: 1, version: 'Second mix', at, text: 'The snare is <b>loud</b>', name: 'Ann' };
-	assert.deepEqual(rest, { id: first, ...about, isDone: false, isMine: true });
+	assert.deepEqual(rest, { id: first, ...about, isDone: false, isMine: true, replies: [] });
 	assert.ok(Math.abs(bar - (1 + at / 2)) < 1e-9, `bar ${bar}`);
 	assert.ok(made >= before && made <= Date.now());
 	await put(ben, link, second, { at: 1, text: 'Nice' });
@@ -181,7 +181,7 @@ test('a link takes no more in its notes than was set aside for its database', as
 		assert.equal((await put(ann, link, id, { at: 1, text: 'One too many', name: '' })).status, 409);
 	assert.equal((await getNotes(ann, link)).find(({ id }) => id === first).text, 'First');
 	// What is taken away gives its room back.
-	for (let number = 1; number <= 5; ++number)
+	for (let number = 1; number <= 6; ++number)
 		assert.equal((await remove(owner, link, `${number}-long-note`)).status, 204);
 	assert.equal((await put(ann, link, second, { at: 1, text: 'There is room', name: '' })).status, 200);
 });
@@ -251,12 +251,12 @@ test('a note outlives its mix, and one that comes too late for that is about the
 	await put(ann, link, id, { mix: 1, at: 9, text: 'Louder', name: 'Ann' });
 	await share(owner, makeBars('Second mix', 8, 1), link);
 	assert.equal((await owner('DELETE', `/api/v1/links/${link.id}/mixes/1`)).status, 204);
-	const [{ made, isMine, isDone, ...note }] = await getNotes(ann, link);
+	const [{ made, isMine, isDone, replies, ...note }] = await getNotes(ann, link);
 	assert.deepEqual(note, { id, mix: 1, version: 'First mix', at: 9, bar: 5.5, text: 'Louder', name: 'Ann' });
 
 	// Its words can still change, and it stays where it was.
 	const say = async (sent) => (await (await put(ann, link, id, { text: 'Much louder', name: 'Ann', ...sent })).json()).note;
-	assert.deepEqual(await say({ mix: 1, at: 9 }), { ...note, text: 'Much louder', made, isMine, isDone });
+	assert.deepEqual(await say({ mix: 1, at: 9 }), { ...note, text: 'Much louder', made, isMine, isDone, replies });
 	// Elsewhere it is about a mix that is there: at the same time, or, in a shorter one, at its end.
 	const moved = await say({ mix: 1, at: 3 });
 	assert.deepEqual([moved.mix, moved.version, moved.at, moved.bar], [2, 'Second mix', 3, 4]);

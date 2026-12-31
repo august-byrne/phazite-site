@@ -41,7 +41,10 @@ test('it has every address for programs, with its methods', async () => {
 	const told = { '/api/v1/links/<id>/mixes/<n>/sound': ['PUT'] };
 	for (const [, method, address] of readme.matchAll(/^\| `([A-Z]+) (\/api\/.*?)` \|/gm)) (told[address] ??= []).push(method);
 	for (const [address, methods] of Object.entries(told)) {
-		const place = address.replace('<id>', link.id).replace('<n>', '1').replace('<note>', '12345678');
+		const place = address
+			.replace('<id>', link.id)
+			.replace('<n>', '1')
+			.replace(/<(note|reply)>/g, '12345678');
 		const answer = await ask('PATCH', place);
 		assert.equal(answer.status, 405, address);
 		const [, words] = /takes (.*)\.$/.exec((await answer.json()).message);

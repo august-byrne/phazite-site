@@ -55,12 +55,15 @@ test('a link that had one song has it as its first mix, with its notes', async (
 	assert.equal((await makePerson({ key: null })('GET', `/api/v1/links/${id}/notes`, known)).status, 200);
 	const told = await (await someone('GET', `/api/v1/links/${id}/notes`)).json();
 	assert.deepEqual(
-		told.notes.map(({ id, mix, version, at, bar, isDone }) => [id, mix, version, at, bar, isDone]),
+		told.notes.map(({ id, mix, version, at, bar, isDone, replies }) => [id, mix, version, at, bar, isDone, replies]),
 		[
-			['the-second', 1, 'First mix', 1, 1.5, false],
-			['the-first', 1, 'First mix', 5, 3.5, false],
+			['the-second', 1, 'First mix', 1, 1.5, false, []],
+			['the-first', 1, 'First mix', 5, 3.5, false, []],
 		]
 	);
+	const reply = `/api/v1/links/${id}/notes/the-first/replies/the-reply`;
+	const { note } = await (await someone('PUT', reply, { body: { text: 'Done', name: '' } })).json();
+	assert.deepEqual(note.replies.map(({ text, isFromOwner }) => [text, isFromOwner]), [['Done', true]]);
 	assert.deepEqual(await askDesk('SELECT links, bytes FROM totals'), [{ links: 2, bytes: file.length + 1000 }]);
 
 	// It takes a new mix like any other, and goes with all it has.

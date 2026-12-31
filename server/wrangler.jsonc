@@ -10,9 +10,10 @@
 	"preview_urls": false,
 	"send_metrics": false,
 
-	// How long a mix lasts, and with its last one the link, how long a sound may take to arrive, and how much all songs
-	// together may take: a little less than the 10 GB that cost nothing.
-	"vars": { "LINK_DAYS": "30", "UPLOAD_HOURS": "1", "STORE_GB": "9.5" },
+	// How long a mix lasts, and with its last one the link, how long a sound may take to arrive, how much all songs together
+	// may take: a little less than the 10 GB that cost nothing. And how long somebody listens for new notes before they ask
+	// again: Cloudflare ends what is older than 20 minutes when a new version goes online.
+	"vars": { "LINK_DAYS": "30", "UPLOAD_HOURS": "1", "STORE_GB": "9.5", "LIVE_MINUTES": "10" },
 	// Nor does it take away what is set by hand in the dashboard: UPLOADS, which is "off" to take no new songs, and
 	// OWNER_KEY, the password for the pages that only whoever runs the server sees.
 	"keep_vars": true,

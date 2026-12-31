@@ -1,6 +1,6 @@
 # Phazite's sharing server
 
-Phazite sends a finished song here and gets a link for it. Whoever has the link hears the song in a browser and leaves notes at exact times, and everyone with the link sees them. A new mix can go to the same link: listeners switch between it and the ones before, and the notes stay. Each mix ends 30 days after it was sent, and the link with its last one: then the song and its notes are deleted. Phazite works without the server: it holds copies only.
+Phazite sends a finished song here and gets a link for it. Whoever has the link hears the song in a browser and leaves notes at exact times, and everyone with the link sees them and can reply. A new mix can go to the same link: listeners switch between it and the ones before, and the notes stay. Each mix ends 30 days after it was sent, and the link with its last one: then the song and its notes are deleted. Phazite works without the server: it holds copies only.
 
 Phazite also sends here what its users agree to send, and nothing if they don't: how they used it in a day, which the server adds to everyone's totals (`/usage`), and where it stopped in a crash.
 
@@ -9,7 +9,8 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 | Part | What it is |
 |---|---|
 | `src/index.ts` | The server: every address, and what it does. The other files in `src/` are its parts, and each says at its top what it does. |
-| `src/link.ts` | A link: the mixes of a song on it and its notes, in a small database of its own (a Durable Object), so that one busy song slows no other. |
+| `src/link.ts` | A link: the mixes of a song on it, its notes and the replies to them, in a small database of its own (a Durable Object), so that one busy song slows no other. |
+| `src/live.ts` | Tells who listens to a link of each change, as it comes. |
 | `src/desk.ts` | What the links share: whose they are, how much room they take together, and the reports. One small database, which nobody waits for to listen or to leave notes. |
 | `src/usage.ts` | How Phazite is used, by everyone who sends it: the totals of each day, in a small database. |
 | `src/crashes.ts` | Where Phazite stopped, in its users' reports, in another. |
@@ -23,7 +24,7 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 ## What it knows of people
 
 - **Of a mix:** its song's title, its version, bars, sections, waveform and sound, until it ends, is taken down or makes room for a newer one. Then all of it is deleted, or, if its sound never came, an hour later. Nothing of the project is ever sent.
-- **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, and whether the song's owner ticked it off. It goes with the link. Phazite keeps what it read of a song's notes on its user's computer, so they stay there after that.
+- **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, whether the song's owner ticked it off, and the replies to it, each with its text, its writer's name and whether that is the song's owner. It goes with the link. The last note that someone deleted of their own leaves the replies to it there, so that they can have it back with them, and that note and the last reply they deleted leave their IDs and when they were written. Nobody sees any of that, and it goes with the link too, or as soon as others' words need the room. Phazite keeps what it read of a song's notes on its user's computer, so they stay there after that.
 - **Of a report:** the link's address, the song's title, what was written, and the sender's name and email if they gave them. It stays for 90 days, even if the song goes before.
 - **Of who made what:** the SHA-256 of a random key that Phazite or the browser made. There are no accounts and no cookies.
 - **Of how Phazite is used:** what a copy of Phazite counted in a day, without a name or an ID: its version, the system it runs on, how long each part of its window was used, how often each command, and whether it crashed. It is added to the totals of that day, and not kept by itself. The totals stay. Everyone sees those of 30 days together, and how many people sent something on each of 90 days, both added up anew once a day at most, and only after a day on which at least ten networks sent something: so whoever looks before and after sees what all of these changed together. What only one of them did shows in that too, such as a command that nobody else used, but not whose it was. Someone who sends made-up numbers from ten networks of their own can still work out what came in a day, though not whose it was. Whoever runs the server sees what has come so far, and can look at the totals of a single day: with few users, those are nearly what each of them sent, without a name.
@@ -50,16 +51,27 @@ Phazite makes a link in two steps: it tells of the song's mix, and then sends th
 | `PUT <upload.url>` | Takes a mix's sound, with its `Content-Length`. Listeners have the mix once that is done, and the link opens with its first. The sound has to be here within an hour. |
 | `GET /api/v1/links` | The key's links: `most`, how many it may have at the same time, `mostMixes`, how many mixes one has, and `links`, the one with the newest mix first, each as the next address tells of it. A link that can't be asked right now is there without `notes`, `openNotes` and its mixes' `isReady`. |
 | `GET /api/v1/links/<id>` | How it stands with one, for its owner: `id`, `page`, `ends`, `notes` (how many), `openNotes` (how many of them aren't ticked off) and `mixes`, the newest first, each with `number`, `title`, `version`, `bytes`, `made`, `ends` and `isReady` (its sound is here). |
-| `DELETE /api/v1/links/<id>` | Takes it down, at once, with its mixes and its notes. |
+| `DELETE /api/v1/links/<id>` | Takes it down, at once, with its mixes, its notes and the replies. |
 | `DELETE /api/v1/links/<id>/mixes/<n>` | Takes one mix down. The notes on it stay, unless it was the last. |
 | `GET /api/v1/links/<id>/song` | What the page shows of the song: `title`, `ends` and `mixes`, the newest first. For a page that is open as a new mix comes. Everyone may ask, also without a key. |
-| `GET /api/v1/links/<id>/notes` | Its notes, in the song's order: `notes`, each with `id`, `mix` and `version` (what it is about, though that mix may be gone), `at`, `bar`, `text`, `name`, `made`, `isDone` and `isMine`. And `mixes`, those that listeners have, each with `number`, `title`, `version`, `made` and `ends`. Everyone may ask, also without a key. With the last answer's `ETag` in `If-None-Match`, the answer is 304 while nothing is new. |
+| `GET /api/v1/links/<id>/notes` | Its notes, in the song's order: `notes`, each with `id`, `mix` and `version` (what it is about, though that mix may be gone), `at`, `bar`, `text`, `name`, `made`, `isDone`, `isMine` and `replies`, the oldest first, each with `id`, `text`, `name`, `made`, `isMine` and `isFromOwner` (the song's owner wrote it). And `mixes`, those that listeners have, each with `number`, `title`, `version`, `made` and `ends`. Everyone may ask, also without a key. With the last answer's `ETag` in `If-None-Match`, the answer is 304 while nothing is new. |
 | `PUT /api/v1/links/<id>/notes/<note>` | Adds a note, or changes one of the key's own: `mix`, `at`, `text` and `name`, which may be empty. Answers with the `note`. It is about the newest mix if it names none, or one that has gone meanwhile. The program chooses the note's ID: 8 to 64 letters, digits and hyphens. |
-| `DELETE /api/v1/links/<id>/notes/<note>` | Takes a note away. Its writer may, and the link's owner. |
+| `DELETE /api/v1/links/<id>/notes/<note>` | Takes a note away, with the replies to it. Its writer may, and the link's owner. If its writer sends it again, before they delete another note on the link, it has its replies back, and isn't ticked off anymore. |
 | `PUT /api/v1/links/<id>/notes/<note>/done` | Ticks a note off, for the link's owner, and answers with the `note`. If its writer changes the text or the place, it is open again. |
 | `DELETE /api/v1/links/<id>/notes/<note>/done` | Takes the tick away. |
+| `PUT /api/v1/links/<id>/notes/<note>/replies/<reply>` | Adds a reply to a note, or changes one of the key's own: `text` and `name`, which may be empty. Answers with the `note`, its replies with it. Everyone with the link may reply, also to a note that is ticked off, which stays so. The program chooses the reply's ID, as it does a note's. |
+| `DELETE /api/v1/links/<id>/notes/<note>/replies/<reply>` | Takes a reply away. Its writer may, and the link's owner. If its writer sends it again, before they delete another reply on the link, it is in its old place. |
+| `GET /api/v1/live` | Tells of each change of what `…/notes` gives, as it comes, of up to ten links: `?links=<id>,<id>`. Everyone may ask, also without a key (below). |
 
 Bodies and answers are JSON, but for the sound. Moments in a mix are seconds from its start; `made` and `ends` are milliseconds since 1970. A note's `bar` counts from 1, with a fraction: 17.5 is halfway through bar 17, and what comes before the first bar has less than 1. By it a note has its place on every mix, though that is faster or slower than the one it is about.
+
+**What changes, as it changes.** `GET /api/v1/live` answers with a stream of [events](https://developer.mozilla.org/docs/Web/API/Server-sent_events/Using_server-sent_events), as a browser's `EventSource` reads them:
+
+```
+data: {"id":"Ab3dEf6hIj9kLm2n","changes":17}
+```
+
+`changes` is the number that the `ETag` of the link's notes begins with. If a program knows the notes by another, it asks for them. There is one event for each link at first, one at each change, and every 25 seconds all of them again: a stream that has said nothing for a minute is broken. After ten minutes (`LIVE_MINUTES`) it ends, and the program asks again. An event without `changes` says that the server won't tell of this link: it isn't there, 200 listen to it already, or it can't be asked right now. Then ask for its notes now and then, which also say whether it has ended.
 
 A mix of a song, as both `POST` addresses take it (this one has two bars):
 
@@ -122,7 +134,8 @@ In a crash report the server reads two things, to put those together that belong
 | 403 | `not_yours` | The link or the note belongs to another key. Or another site's page has sent it. |
 | 404 | `not_found` | There is no such link, mix or note, or it has ended. |
 | 405 | `not_allowed` | The address takes other methods. |
-| 409 | `too_many` | There are as many as there may be: links of one key at the same time, or notes on a link. Or a link's notes take as much room as they may. |
+| 409 | `too_many` | There are as many as there may be: links of one key at the same time, or notes or replies on a link. Or a link's notes and replies take as much room as they may. |
+| 410 | `note_gone` | The note that a reply is to is not there anymore, though its link is. |
 | 411 | `no_length` | The sound came without its `Content-Length`. |
 | 413 | `too_big` | It is larger than the server takes. |
 | 422 | `not_the_sound`, `not_opus` | The file isn't the one that was announced, or isn't Opus. |
@@ -170,7 +183,7 @@ Do so before Phazite uses the server: links that people have sent keep the addre
 
 ## Looking after it
 
-**Settings.** How long a mix lasts (`LINK_DAYS`), and with its last one the link, how long a sound may take to arrive (`UPLOAD_HOURS`), and how much all songs together may take, in GB (`STORE_GB`), are in `wrangler.jsonc`. A change of `LINK_DAYS` holds for new mixes only. A setting that is no number stops new songs until it is one. How many links one person has at the same time, 25, is `linksPerOwner` in `src/limits.ts`, and how many mixes a link has, 5, is `mixesPerLink`, with all other limits. A person is a key there, which means one copy of Phazite, until people can sign in.
+**Settings.** How long a mix lasts (`LINK_DAYS`), and with its last one the link, how long a sound may take to arrive (`UPLOAD_HOURS`), how much all songs together may take, in GB (`STORE_GB`), and how long somebody hears of what changes before they ask again (`LIVE_MINUTES`), are in `wrangler.jsonc`. A change of `LINK_DAYS` holds for new mixes only. A setting that is no number stops new songs until it is one, or, if it is `LIVE_MINUTES`, what tells of changes. How many links one person has at the same time, 25, is `linksPerOwner` in `src/limits.ts`, and how many mixes a link has, 5, is `mixesPerLink`, with all other limits. A person is a key there, which means one copy of Phazite, until people can sign in.
 
 **Taking no new songs.** In the project's **Settings > Variables and Secrets**, add the variable `UPLOADS` with the value `off`. Links that are there go on working, and take no new mixes. Deleting the variable takes songs again.
 
@@ -184,7 +197,7 @@ Do so before Phazite uses the server: links that people have sent keep the addre
 
 **What it costs.** Nothing at first: Cloudflare's free plan has [100,000 requests a day](https://developers.cloudflare.com/workers/platform/limits/) and [10 GB of files](https://developers.cloudflare.com/r2/pricing/), and downloads are free. `STORE_GB` keeps the songs below those 10 GB. What can cost something is storing files more than a million times a month, which takes somebody who means harm: at the very most about $9 a month. A [budget alert](https://developers.cloudflare.com/billing/manage/budget-alerts/) tells of that, and stops nothing.
 
-**What uses up the free plan.** Opening a link takes three requests, and its notes are asked for twice a minute while someone listens. That makes about 10 for a song, or more if the listener jumps around in a long one, and one a day for each copy of Phazite whose user agreed to send its numbers, so the day's 100,000 are enough for thousands of listeners. But those that the server refuses count as well, and one computer that asks without a pause uses up the day within minutes. From then on nobody hears a song until midnight, UTC, and nothing is lost or charged. The guard above slows such a computer down. What ends it is the paid plan, from $5 a month, with [far higher limits](https://developers.cloudflare.com/workers/platform/pricing/). After the switch:
+**What uses up the free plan.** Opening a link takes four requests. While someone listens there is one more every ten minutes, to hear of what changes, and one for each change: a note, a reply, a tick. Whoever writes takes two for it. That makes about 5 for a song, or more if the listener jumps around in a long one. A copy of Phazite asks every ten minutes too while a song with links is open, and once a day if its user agreed to send its numbers. So the day's 100,000 are enough for thousands of listeners. But those that the server refuses count as well, and one computer that asks without a pause uses up the day within minutes. From then on nobody hears a song until midnight, UTC, and nothing is lost or charged. The guard above slows such a computer down. What ends it is the paid plan, from $5 a month, with [far higher limits](https://developers.cloudflare.com/workers/platform/pricing/). After the switch:
 
 - Build the server once more (**Deployments > View Build History > Retry build**): only what goes online then may [compute for longer](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).
 - Raise `STORE_GB`, and `links` in `src/limits.ts`, which keeps the databases within the free plan's 5 GB.

@@ -3,7 +3,7 @@
 // has it hears them in a browser and leaves notes. Beside that it adds up how Phazite is used, and keeps where it stopped,
 // from those who agreed to send it. README.md says what each address does.
 
-import { answerJSON, answerText } from './answers.ts';
+import { answerEvents, answerJSON, answerText } from './answers.ts';
 import { readFields, readText } from './check.ts';
 import { type Crashes, readCrash } from './crashes.ts';
 import { readUsage } from './day.ts';
@@ -11,7 +11,8 @@ import type { Desk } from './desk.ts';
 import { findKey, getNetwork, makeID, readKey } from './keys.ts';
 import type { Link, NewMix } from './link.ts';
 import { limits } from './limits.ts';
-import { readNote, readReport } from './note.ts';
+import { tellOfChanges } from './live.ts';
+import { readNote, readReply, readReport } from './note.ts';
 import { checkOwner } from './owner.ts';
 import { showPage, showReportForm, showSong, showTrouble, showUsage, writeSong } from './pages.ts';
 import { type Reason, Refusal } from './refusal.ts';
@@ -44,6 +45,7 @@ interface Asked {
 	id: string;
 	mix: number;
 	note: string;
+	reply: string;
 }
 
 type Methods = Partial<Record<string, (asked: Asked) => Promise<Response>>>;
@@ -51,6 +53,7 @@ type Methods = Partial<Record<string, (asked: Asked) => Promise<Response>>>;
 const id = '(?<id>[A-Za-z0-9]{16})';
 const mix = '(?<mix>[1-9][0-9]{0,8})';
 const note = '(?<note>[A-Za-z0-9-]{8,64})';
+const reply = '(?<reply>[A-Za-z0-9-]{8,64})';
 const routes: [string, Methods][] = [
 	['/', { GET: async () => Response.redirect(site, 302) }],
 	[`/s/${id}`, { GET: getPage }],
@@ -65,6 +68,8 @@ const routes: [string, Methods][] = [
 	[`/api/v1/links/${id}/notes`, { GET: getNotes }],
 	[`/api/v1/links/${id}/notes/${note}`, { PUT: putNote, DELETE: deleteNote }],
 	[`/api/v1/links/${id}/notes/${note}/done`, { PUT: tickNote, DELETE: untickNote }],
+	[`/api/v1/links/${id}/notes/${note}/replies/${reply}`, { PUT: putReply, DELETE: deleteReply }],
+	['/api/v1/live', { GET: getLive }],
 	['/usage', { GET: getUsagePage }],
 	['/usage/all', { GET: getWholeUsagePage }],
 	['/api/v1/usage', { GET: getUsage, POST: postUsage }],
@@ -72,6 +77,8 @@ const routes: [string, Methods][] = [
 	['/api/v1/crashes', { GET: getCrashes, POST: postCrash }],
 ];
 const paths = routes.map(([path, methods]) => ({ path: new RegExp(`^${path}$`), methods }));
+/** Links that a program names, one after the other. */
+const idList = /^[A-Za-z0-9]{16}(,[A-Za-z0-9]{16})*$/;
 
 export default {
 	async fetch(request, env, ctx) {
@@ -87,8 +94,8 @@ export default {
 				if (!match) continue;
 				const method = methods[request.method === 'HEAD' ? 'GET' : request.method];
 				if (!method) throw new Refusal('not_allowed', `This address takes ${Object.keys(methods).join(' and ')}.`);
-				const { id = '', mix, note = '' } = match.groups ?? {};
-				return await method({ request, env, ctx, url, id, mix: Number(mix), note });
+				const { id = '', mix, note = '', reply = '' } = match.groups ?? {};
+				return await method({ request, env, ctx, url, id, mix: Number(mix), note, reply });
 			}
 			throw new Refusal('not_found', 'There is nothing at this address.');
 		} catch (error) {
@@ -299,6 +306,33 @@ async function setDone({ request, env, id, note }: Asked, isDone: boolean) {
 	return answerJSON({ note: take(await getLinkNamed(env, id).tickNote(owner, note, isDone)) });
 }
 
+async function putReply({ request, env, id, note, reply }: Asked) {
+	const writer = await readKey(request);
+	await limit(env.WRITING, request);
+	const sent = readReply(await readFields(request, limits.noteBytes));
+	return answerJSON({ note: take(await getLinkNamed(env, id).putReply(writer, note, reply, sent)) });
+}
+
+async function deleteReply({ request, env, id, note, reply }: Asked) {
+	const who = await readKey(request);
+	await limit(env.WRITING, request);
+	take(await getLinkNamed(env, id).removeReply(who, note, reply));
+	return answerJSON(undefined, 204);
+}
+
+/** Tells of each change of these links' notes and mixes, as it comes. */
+async function getLive({ request, env, url }: Asked) {
+	await limit(env.READING, request);
+	const named = url.searchParams.get('links') ?? '';
+	const ids = [...new Set(named.split(','))];
+	if (!idList.test(named) || ids.length > limits.linksPerListener)
+		throw new Refusal('bad_request', `The address needs "?links=" with up to ${limits.linksPerListener} links' IDs.`);
+	const time = readSetting(env, 'LIVE_MINUTES') * 60_000;
+	// Who asks only how it would be answered isn't listening.
+	const isListening = request.method !== 'HEAD';
+	return answerEvents(isListening ? await tellOfChanges(env.LINKS, ids, { time, gone: request.signal }) : null);
+}
+
 //==============================================================================
 // What people see.
 
@@ -392,7 +426,7 @@ async function letOwnerIn(request: Request, env: Env) {
 //==============================================================================
 
 /** A setting that is a number. A mistyped one stops what needs it, as it could mean no limit at all. */
-function readSetting(env: Env, name: 'LINK_DAYS' | 'STORE_GB' | 'UPLOAD_HOURS') {
+function readSetting(env: Env, name: 'LINK_DAYS' | 'LIVE_MINUTES' | 'STORE_GB' | 'UPLOAD_HOURS') {
 	const number = Number(env[name]);
 	if (number > 0) return number;
 	throw new Error(`The setting ${name} is "${env[name]}", which is not a number above 0.`);
@@ -428,6 +462,7 @@ function take<T>(result: T | Reason) {
 const reasons: Partial<Record<Reason, string>> = {
 	not_found: 'It is not there, or it has ended.',
 	not_yours: 'This belongs to another key.',
+	note_gone: 'The note is not there anymore.',
 	too_many: 'There are as many already as there may be.',
 	too_much_today: 'Too much came from this network today.',
 	full: 'The server has no room for now.',

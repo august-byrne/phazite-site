@@ -2,6 +2,7 @@
 // Runs the server for the tests as Cloudflare does, in its own runtime, but on this computer, with a bucket and
 // databases that are gone afterwards. And songs to share, and people to share them.
 
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -149,6 +150,38 @@ export async function beginToAsk(key, method, address, body, { bytes = body.leng
 	socket.write(`${head.join('\r\n')}\r\n\r\n`);
 	await new Promise((go) => socket.write(body.subarray(0, bytes), go));
 	return socket;
+}
+
+/** Where links tell of their changes. */
+export const getLiveAddress = (...links) => `/api/v1/live?links=${links.map(({ id }) => id).join(',')}`;
+
+/** Listens to links. Says what it hears, one after the other, and nothing once the stream is over. */
+export async function listen(ask, ...links) {
+	const connection = new AbortController();
+	const answer = await ask('GET', getLiveAddress(...links), { signal: connection.signal });
+	assert.equal(answer.status, 200);
+	assert.equal(answer.headers.get('Content-Type'), 'text/event-stream');
+	return { hear: makeHearing(answer.body), leave: () => connection.abort() };
+}
+
+/** Says with each call what comes next in a stream of events. */
+export function makeHearing(body) {
+	const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+	let text = '';
+	return async () => {
+		for (;;) {
+			const [event, ...rest] = text.split('\n\n');
+			if (rest.length === 0) {
+				const { value, done } = await reader.read();
+				if (done) return undefined;
+				text += value;
+				continue;
+			}
+			text = rest.join('\n\n');
+			const data = /^data: (.*)$/m.exec(event)?.[1];
+			if (data) return JSON.parse(data);
+		}
+	};
 }
 
 /** Waits until something is so, for as long as only a fault takes. */

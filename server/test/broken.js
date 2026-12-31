@@ -3,9 +3,9 @@
 // bucket, no link hears of its place, none that can be heard says how it stands, none deletes its sound, and each takes a
 // second to say that its sound is here. While there is one named "stuck", no sound is deleted, and all else goes well.
 // While there is one named "full", a link that ends finds its database full, so that its clock can't be set either, and
-// while there is one named "crowded", there is room there for a note, but not to count it. For a request with the header
-// "X-Unreadable", the bucket reads nothing. The desk is always far away, each link counts what its database reads, and
-// they are counted as they begin.
+// while there is one named "crowded", there is room there for a note or a reply, but not to count it. For a request with
+// the header "X-Unreadable", the bucket reads nothing. The desk is always far away, each link counts what its database
+// reads, and they are counted as they begin. One can be made to fail as someone wants to listen, or to break down.
 
 import server, { Desk as WholeDesk, Link as WholeLink } from '../src/index.ts';
 
@@ -96,6 +96,36 @@ export class Link extends WholeLink {
 	async putNote(...note) {
 		this.isCrowded = await this.has('crowded');
 		return super.putNote(...note);
+	}
+
+	async putReply(...reply) {
+		this.isCrowded = await this.has('crowded');
+		return super.putReply(...reply);
+	}
+
+	async fetch(...request) {
+		if (this.isMute) throw new Error('The link is broken.');
+		return super.fetch(...request);
+	}
+
+	/** Has it fail from now on as someone wants to listen. */
+	failToTell() {
+		this.isMute = true;
+	}
+
+	/** Has it end as if the computer it runs on did. */
+	breakDown() {
+		this.ctx.abort('The link broke down.');
+	}
+
+	/** Has so many more listen, whom nobody else has. */
+	openSockets(count) {
+		for (let number = 0; number < count; ++number) this.ctx.acceptWebSocket(new WebSocketPair()[1]);
+	}
+
+	/** How many listen. */
+	countSockets() {
+		return this.ctx.getWebSockets().length;
 	}
 
 	async end(...mix) {

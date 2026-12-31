@@ -125,8 +125,9 @@ test('every address that people and Phazite ask for has its limit', async () => 
 	const making = ['POST /api/v1/links', 'GET /api/v1/links', `POST ${api}/mixes`, `PUT ${api}/mixes/1/sound`];
 	making.push('POST /api/v1/usage', 'POST /api/v1/crashes', 'GET /api/v1/crashes', 'GET /crashes', 'GET /usage/all');
 	const writing = [`DELETE ${api}`, `DELETE ${api}/mixes/1`, `PUT ${note}`, `DELETE ${note}`, `PUT ${note}/done`];
+	writing.push(`PUT ${note}/replies/12345678`, `DELETE ${note}/replies/12345678`);
 	const reading = [`GET ${api}`, `GET ${api}/song`, `GET ${api}/notes`, `GET ${page}`, `GET ${page}/1.m4a`];
-	reading.push('GET /usage', 'GET /api/v1/usage');
+	reading.push('GET /usage', 'GET /api/v1/usage', `GET /api/v1/live?links=${link.id}`);
 	const all = [
 		[...making, `POST ${page}/report`],
 		[...writing, `DELETE ${note}/done`],

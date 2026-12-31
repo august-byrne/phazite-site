@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A listener's note, as the listening page sends it (src/listen/shared-notes.ts), and a report of a song.
+// A listener's note and a reply to one, as the listening page sends them (src/listen/shared-notes.ts), and a report of a
+// song.
 
 import { type Fields, toNumber, toText, toWhole } from './check.ts';
 import { limits } from './limits.ts';
 
-export interface SentNote {
+export interface SentReply {
+	text: string;
+	/** Who wrote it, if they said. */
+	name: string;
+}
+
+export interface SentNote extends SentReply {
 	/** The number of the mix it is about. Without one it is about the newest. */
 	mix?: number;
 	/** The moment it is about, in seconds from the mix's start. */
 	at: number;
-	text: string;
-	/** Who wrote it, if they said. */
-	name: string;
 }
 
 export interface Report {
@@ -21,10 +25,16 @@ export interface Report {
 	from: string;
 }
 
-export function readNote({ mix, at, text, name }: Fields): SentNote {
+export function readNote({ mix, at, ...words }: Fields): SentNote {
 	return {
 		...(mix !== undefined && { mix: toWhole(mix, 'mix', 1, Number.MAX_SAFE_INTEGER) }),
 		at: toNumber(at, 'at', 0, limits.seconds),
+		...readReply(words),
+	};
+}
+
+export function readReply({ text, name }: Fields): SentReply {
+	return {
 		text: toText(text, 'text', limits.noteText, { lines: true }),
 		name: toText(name ?? '', 'name', limits.noteName, { isNeeded: false }),
 	};

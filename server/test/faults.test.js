@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { beginToAsk, make, makeKey, makeSong, send, startServer, until } from './share.js';
+import { beginToAsk, listen, make, makeKey, makeSong, send, startServer, until } from './share.js';
 
 const server = await startServer({ main: 'test/broken.js' });
 const { askDesk, askLink, env, getFiles, getTables, makePerson, restart, runHourly, share } = server;
@@ -377,12 +377,41 @@ test('a note that can’t be written whole isn’t there at all', async () => {
 	assert.deepEqual(await getTexts(), ['One']);
 });
 
+test('a reply that can’t be written whole isn’t there at all, and nobody hears of it', async () => {
+	const ask = makePerson();
+	const link = await share(ask);
+	const notes = `/api/v1/links/${link.id}/notes`;
+	await ask('PUT', `${notes}/12345678`, { body: { at: 1, text: 'One', name: '' } });
+	const get = async () => {
+		const answer = await ask('GET', notes);
+		return [answer.headers.get('ETag'), (await answer.json()).notes[0].replies.map(({ text }) => text)];
+	};
+	const [tag] = await get();
+	const write = async (text) => (await ask('PUT', `${notes}/12345678/replies/12345678`, { body: { text } })).status;
+	const listening = await listen(ask, link);
+	const { changes } = await listening.hear();
+	await env.SONGS.put('crowded', '');
+	assert.equal(await write('No'), 503);
+	assert.deepEqual(await get(), [tag, []]);
+	await env.SONGS.delete('crowded');
+	assert.equal(await write('Yes'), 200);
+	await restart(link.id);
+	assert.deepEqual((await get())[1], ['Yes']);
+	// Whoever listens hears of what was written, and of nothing else.
+	assert.equal(await write('Yes, now'), 200);
+	assert.deepEqual([await listening.hear(), await listening.hear()].map((heard) => heard.changes - changes), [1, 2]);
+	listening.leave();
+});
+
 test('a link’s database reads the notes once, however often they are asked for', async () => {
 	const ask = makePerson();
 	const link = await share(ask);
 	const getNotes = async () => (await (await ask('GET', `/api/v1/links/${link.id}/notes`)).json()).notes;
-	for (let count = 0; count < 20; ++count)
-		await ask('PUT', `/api/v1/links/${link.id}/notes/${randomUUID()}`, { body: { at: 1, text: `${count}`, name: '' } });
+	for (let count = 0; count < 20; ++count) {
+		const address = `/api/v1/links/${link.id}/notes/${randomUUID()}`;
+		await ask('PUT', address, { body: { at: 1, text: `${count}`, name: '' } });
+		await ask('PUT', `${address}/replies/12345678`, { body: { text: 'Yes' } });
+	}
 	assert.equal((await getNotes()).length, 20);
 	const stub = env.LINKS.getByName(link.id);
 	await stub.countRows();

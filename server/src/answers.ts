@@ -25,6 +25,15 @@ export function answerText(text: string | null, status = 200, headers: Record<st
 	});
 }
 
+/** Events for a program, each as it comes: nothing on the way may hold them back to make them smaller. */
+export function answerEvents(events: ReadableStream | null) {
+	return answer(events, 200, {
+		'Content-Type': 'text/event-stream',
+		'Cache-Control': 'no-store, no-transform',
+		'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+	});
+}
+
 /** A page, whose own scripts and styles are those from the server and those with this nonce. */
 export function answerPage(body: BodyInit | null, nonce: string, status = 200, headers: Record<string, string> = {}) {
 	return answer(body, status, {

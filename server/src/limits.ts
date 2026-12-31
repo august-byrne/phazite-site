@@ -36,9 +36,17 @@ export const limits = {
 
 	notesPerLink: 500,
 	notesPerWriter: 200,
+	/** All of a link's, to whichever notes. The song's owner may write to every note. */
+	repliesPerLink: 1000,
+	repliesPerWriter: 500,
+	/** A note or a reply, in bytes of JSON and in letters, and the name with it. */
 	noteBytes: 16 * 1024,
 	noteText: 2000,
 	noteName: 60,
+
+	/** How many listen to a link at the same time (live.ts), and to how many links one does. */
+	listenersPerLink: 200,
+	linksPerListener: 10,
 
 	/** A letter takes up to nine in a form. */
 	reportBytes: 64 * 1024,

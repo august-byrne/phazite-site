@@ -8,8 +8,10 @@ export const statuses = {
 	not_yours: 403,
 	not_found: 404,
 	not_allowed: 405,
-	/** There are as many as there may be, of links that one key has or of notes on one. */
+	/** There are as many as there may be, of links that one key has or of notes or replies on one. */
 	too_many: 409,
+	/** The note that a reply is to isn't there anymore, though its link is. */
+	note_gone: 410,
 	no_length: 411,
 	too_big: 413,
 	not_the_sound: 422,

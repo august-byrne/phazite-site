@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // One link: the mixes of a song on it and the listeners' notes, in a small database of its own. Each mix ends by itself,
-// on its day, and the link with its last one: then nothing is left of it. Their sounds are files in the bucket.
+// on its day, and the link with its last one: then nothing is left of it. Their sounds are files in the bucket. Whoever
+// listens to the link (live.ts) is told of each change of what it gives them.
 
 import { retryable } from 'cloudflare:durable-objects';
 import { DurableObject } from 'cloudflare:workers';
 import { getBarPlace } from '../../src/listen/song.ts';
 import { limits } from './limits.ts';
-import { LinkNotes, type NoteRow, type Place, toNote } from './link-notes.ts';
+import { LinkNotes, type NoteRow, type Place } from './link-notes.ts';
 import { steps } from './link-tables.ts';
-import type { SentNote } from './note.ts';
+import { changesHeader } from './live.ts';
+import type { SentNote, SentReply } from './note.ts';
 import type { Reason } from './refusal.ts';
 import type { SharedSong, Sound } from './song.ts';
 import { hasTables, prepareTables } from './tables.ts';
@@ -85,8 +87,8 @@ export class Link extends DurableObject<Env> {
 		// Asked twice, each does what it does once.
 		const { begin, addMix, beginSound, finishSound, getState, getSound, getSong, end } = this.prototype;
 		retryable(begin, addMix, beginSound, finishSound, getState, getSound, getSong, end);
-		const { getNotes, putNote, removeNote, tickNote } = this.prototype;
-		retryable(getNotes, putNote, removeNote, tickNote);
+		const { getNotes, putNote, removeNote, tickNote, putReply, removeReply } = this.prototype;
+		retryable(getNotes, putNote, removeNote, tickNote, putReply, removeReply);
 	}
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -235,10 +237,7 @@ export class Link extends DurableObject<Env> {
 			return true;
 		}
 		// What people wrote goes with the last mix, though something of that has to stay.
-		if (left.every(({ over }) => over !== null)) {
-			this.sql.exec('DELETE FROM notes');
-			this.notes.forget();
-		}
+		if (left.every(({ over }) => over !== null)) this.notes.removeAll();
 		try {
 			await this.setClock();
 			return true;
@@ -326,7 +325,8 @@ export class Link extends DurableObject<Env> {
 		const heard = this.readHeard();
 		if (typeof heard === 'string') return heard;
 		const before = this.notes.find(id);
-		if (before && before.writer !== writer) return 'not_yours' satisfies Reason;
+		const isOthers = before ? before.writer !== writer : this.notes.isKeptForAnother(writer, id);
+		if (isOthers) return 'not_yours' satisfies Reason;
 		// One that stays where it is does so even if its mix has gone.
 		const stays = before?.at === at && before.mix === (number ?? heard[0].number);
 		const place = stays ? before : this.findPlace(heard, number, at);
@@ -335,15 +335,17 @@ export class Link extends DurableObject<Env> {
 		// Whoever ticked it off had read this.
 		const isRead = before?.mix === mix && before.at === place.at && before.text === text;
 		// Asked for twice, as after an answer that got lost, there is nothing new in it.
-		if (isRead && before.name === name) return toNote(before, writer);
-		if (!this.hasRoom() || !(before || this.notes.hasRoomFor(writer))) return 'too_many' satisfies Reason;
+		if (isRead && before.name === name) return this.notes.show(before, writer);
+		if (!(before || this.notes.hasRoomFor(writer)) || !this.hasRoom(id)) return 'too_many' satisfies Reason;
 		const done = isRead ? before.done : null;
-		const row = { id, writer, mix, version, at: place.at, bar, text, name, made: before?.made ?? Date.now(), done };
+		const made = before?.made ?? this.notes.getTimeToWrite(id);
+		const row = { id, writer, mix, version, at: place.at, bar, text, name, made, done };
 		this.change(() => this.notes.write(row));
-		return toNote(row, writer);
+		return this.notes.show(row, writer);
 	}
 
-	/** Takes a note away, which its writer and the link's owner may. One that isn't there is gone already. */
+	/** Takes a note away with its replies, which its writer and the link's owner may. One that isn't there is gone
+	already. If its writer did it and sends it again, before they delete another note, it has its replies again. */
 	removeNote(who: string, id: string) {
 		const owner = this.readLink()?.owner;
 		const heard = this.readHeard();
@@ -351,7 +353,7 @@ export class Link extends DurableObject<Env> {
 		const note = this.notes.find(id);
 		if (!note) return undefined;
 		if (who !== note.writer && who !== owner) return 'not_yours' satisfies Reason;
-		this.change(() => this.notes.remove(id));
+		this.change(() => this.notes.remove(note, who));
 		return undefined;
 	}
 
@@ -361,10 +363,52 @@ export class Link extends DurableObject<Env> {
 		if (typeof link === 'string') return link;
 		const note = this.notes.find(id);
 		if (!note) return 'not_found' satisfies Reason;
-		if ((note.done !== null) === isDone) return toNote(note, owner);
+		if ((note.done !== null) === isDone) return this.notes.show(note, owner);
 		const row: NoteRow = { ...note, done: isDone ? Date.now() : null };
 		this.change(() => this.notes.write(row));
-		return toNote(row, owner);
+		return this.notes.show(row, owner);
+	}
+
+	/** Adds a reply to a note, or changes one of the writer's own, and says how the note is then. Whether it is ticked off
+	stays: most say thanks. */
+	putReply(writer: string, noteID: string, id: string, { text, name }: SentReply) {
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const note = this.notes.find(noteID);
+		if (!note) return 'note_gone' satisfies Reason;
+		const before = this.notes.findReply(noteID, id);
+		const isOthers = before ? before.writer !== writer : this.notes.isKeptForAnother(writer, noteID, id);
+		if (isOthers) return 'not_yours' satisfies Reason;
+		if (before?.text !== text || before.name !== name) {
+			const made = before?.made ?? this.notes.getTimeToWrite(noteID, id);
+			if (!(before || this.notes.hasRoomForReply(writer)) || !this.hasRoom()) return 'too_many' satisfies Reason;
+			const row = { note: noteID, id, writer, text, name, made };
+			this.change(() => this.notes.writeReply(row));
+		}
+		return this.notes.show(note, writer);
+	}
+
+	/** Takes a reply away, which its writer and the link's owner may. One that isn't there is gone already. */
+	removeReply(who: string, note: string, id: string) {
+		const owner = this.readLink()?.owner;
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return heard;
+		const reply = this.notes.findReply(note, id);
+		if (!reply) return undefined;
+		if (who !== reply.writer && who !== owner) return 'not_yours' satisfies Reason;
+		this.change(() => this.notes.removeReply(reply, who));
+		return undefined;
+	}
+
+	/** Says how often what listeners get has changed, and gives a socket that says so again with each change: Cloudflare has
+	the link sleep between those, though somebody listens. */
+	override fetch() {
+		const link = this.readLink();
+		if (!link || this.readHeard() === 'not_found') return new Response(null, { status: 404 });
+		if (this.ctx.getWebSockets().length >= limits.listenersPerLink) return new Response(null, { status: 409 });
+		const { 0: theirs, 1: own } = new WebSocketPair();
+		this.ctx.acceptWebSocket(own);
+		return new Response(null, { status: 101, webSocket: theirs, headers: { [changesHeader]: String(link.changes) } });
 	}
 
 	/** Where a moment in a mix is. If the mix isn't there anymore, as it may go while someone writes, it is the same moment
@@ -377,22 +421,50 @@ export class Link extends DurableObject<Env> {
 		return { mix: mix.number, version: mix.version, at, bar: getBarPlace(JSON.parse(this.readRest(mix.number)), at) };
 	}
 
-	/** Whether there is room for more in the notes, beside what is said of the mixes. */
-	private hasRoom() {
+	/** Whether there is room for more in the notes, beside what is said of the mixes. What people deleted gives way, but for
+	the note that is to be written, and only where that is enough. */
+	private hasRoom(note?: string) {
 		const taken = this.readMixes().reduce((sum, { size }) => sum + size, 0);
-		return this.sql.databaseSize - taken <= limits.notesBytes;
+		const fits = () => this.sql.databaseSize - taken <= limits.notesBytes;
+		if (fits()) return true;
+		const removed = this.notes.listRemoved(note);
+		if (removed.length === 0) return false;
+		const isFull = new Error('There is no room for more notes.');
+		try {
+			this.write(() => {
+				this.notes.letGo(removed);
+				if (!fits()) throw isFull;
+			});
+			return true;
+		} catch (error) {
+			if (error === isFull) return false;
+			throw error;
+		}
 	}
 
-	/** Changes what listeners get, whole or not at all, and says to those who have it that there is something new. */
-	private change(work: () => void) {
+	/** Changes the notes, whole or not at all. */
+	private write<Result>(work: () => Result) {
 		try {
-			this.ctx.storage.transactionSync(() => {
-				work();
-				this.sql.exec('UPDATE link SET changes = changes + 1');
-			});
+			return this.ctx.storage.transactionSync(work);
 		} catch (error) {
 			this.notes.forget();
 			throw error;
+		}
+	}
+
+	/** Changes what listeners get, and tells those who listen that there is something new. */
+	private change(work: () => void) {
+		this.write(() => {
+			work();
+			this.sql.exec('UPDATE link SET changes = changes + 1');
+		});
+		const changes = String(this.readLink()?.changes);
+		for (const socket of this.ctx.getWebSockets()) {
+			try {
+				socket.send(changes);
+			} catch {
+				// Whoever had it is going.
+			}
 		}
 	}
 

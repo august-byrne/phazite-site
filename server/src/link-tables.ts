@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The tables of a link's database (link.ts): the link itself, its mixes and their notes.
+// The tables of a link's database (link.ts): the link itself, its mixes, the notes on them and the replies to those.
 
 import { getBarPlace } from '../../src/listen/song.ts';
 import type { Step } from './tables.ts';
@@ -33,6 +33,26 @@ export const steps: readonly Step[] = [
 		made INTEGER NOT NULL
 	) WITHOUT ROWID;`,
 	addMixes,
+	// What is told of a note has its replies from now on, so whoever has the notes asks for them anew.
+	`CREATE TABLE replies (
+		note TEXT NOT NULL,
+		id TEXT NOT NULL,
+		writer TEXT NOT NULL,
+		text TEXT NOT NULL,
+		name TEXT NOT NULL,
+		made INTEGER NOT NULL,
+		PRIMARY KEY (note, id)
+	) WITHOUT ROWID;
+	-- The last note and the last reply that each writer deleted themselves, to have back.
+	CREATE TABLE removed (
+		writer TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		note TEXT NOT NULL,
+		reply TEXT NOT NULL,
+		made INTEGER NOT NULL,
+		PRIMARY KEY (writer, kind)
+	) WITHOUT ROWID;
+	UPDATE link SET changes = changes + 1;`,
 ];
 
 /** Has a link hold several mixes: the song it had is the first. */
