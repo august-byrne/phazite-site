@@ -76,6 +76,28 @@ export function keepFocus(change: () => void) {
 	if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
 }
 
+/** How much room what is brought into view has around it at least, in pixels, as in listen.css (scroll-padding). */
+const roomAround = 12;
+
+/**
+ * Scrolls the page until something on it is in view whole, if it isn't, or from its top, where it is too high for that:
+ * below the header, and above the dock and a keyboard on the screen. The browser's own scrollIntoView() doesn't do: an
+ * iPhone's counts what Safari's bars cover as in view, and leaves the end of it behind the dock.
+ */
+export function bringIntoView(element: Element, behavior: ScrollBehavior = 'auto') {
+	if (element.getClientRects().length === 0) return;
+	const { top, bottom } = element.getBoundingClientRect();
+	const { offsetTop, height } = visualViewport ?? { offsetTop: 0, height: innerHeight };
+	const header = find('header');
+	// In a low window it goes with the page, and covers nothing.
+	const covered = getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
+	const first = Math.max(covered, offsetTop) + roomAround;
+	const last = Math.min(find('.dock').getBoundingClientRect().top, offsetTop + height) - roomAround;
+	// Down to its end, though not past its top, or up to its top, though not past its end; or it is in view.
+	const [, by] = [0, top - first, bottom - last].sort((a, b) => a - b);
+	if (by) scrollBy({ top: by, behavior });
+}
+
 /** Has a form be sent with Ctrl or Cmd and Enter, and cancelled with Escape. */
 export function takeKeys(form: HTMLElement, send: () => void, cancel: () => void) {
 	form.addEventListener('keydown', (event) => {

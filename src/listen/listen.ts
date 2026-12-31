@@ -10,7 +10,8 @@ import { MixSwitch } from './mixes';
 import { countNotes, findMoment, isPlace, keep, keptName, makeID, makePlace, Notes, readKept, writeNotes } from './notes';
 import type { Note, NoteKeeper } from './notes';
 import { makeOffer } from './offer';
-import { clone, find, keepFocus, setAttribute, setText, showEachIn, takeKeys, whenLetGo, type Shown } from './page';
+import { bringIntoView, clone, find, keepFocus, setAttribute, setText, showEachIn, takeKeys, whenLetGo } from './page';
+import type { Shown } from './page';
 import { PassingNotes } from './passing';
 import { Player } from './player';
 import { Replies, type Draft as ReplyDraft } from './replies';
@@ -35,6 +36,9 @@ type View = 'song' | 'notes';
 
 /** A note being written: a new one, or one there is, again. */
 type Draft = Pick<Note, 'id' | 'place' | 'at' | 'text' | 'name'>;
+
+/** What a keyboard on the screen covers at least, in pixels: more than the browser's own bars, which come and go. */
+const leastKeyboard = 120;
 
 let song = JSON.parse(find('#data').textContent ?? '') as Song;
 const player = new Player(song.title, song.mixes[0]);
@@ -100,7 +104,7 @@ function showView(next: View) {
 		// Of the notes only one that the song is at, or that is just being replied to.
 		const note = notes.find(open);
 		openNote(note && (isNear(note.at) || replies.isWriting(open)) ? open : undefined);
-		form.scrollIntoView({ block: 'nearest' });
+		bringIntoView(form);
 	}
 	followSong();
 }
@@ -259,7 +263,7 @@ function showCard() {
 		passing.slide(() => {
 			onCard = showEachIn(card, it ? [it] : [], onCard, getRowID, makeCard);
 			card.hidden = !it;
-			if (it) card.scrollIntoView({ block: 'nearest' });
+			if (it) bringIntoView(card);
 		})
 	);
 	// Where the space bar goes on playing and stopping the song.
@@ -453,8 +457,8 @@ function openForm(draft: Draft) {
 		first.hidden = false;
 		say(first.textContent ?? '');
 	}
-	textField.focus();
-	form.scrollIntoView({ block: 'nearest' });
+	textField.focus({ preventScroll: true });
+	keepFormInView();
 }
 
 /** Shows the form for a note, and the song at its moment. */
@@ -467,13 +471,18 @@ function write(draft: Draft) {
 	nameField.value = draft.name;
 	keepDraft();
 	showNotes();
-	textField.focus();
-	form.scrollIntoView({ block: 'nearest' });
+	textField.focus({ preventScroll: true });
+	keepFormInView();
 }
 
-/** Has a form be in view while someone writes there, though there is more above it now, or less room. */
+/** Has a form be in view while someone writes there, though there is more above it now, or less room: whole, or what they
+are at in it. */
 function keepFormInView() {
-	document.activeElement?.closest('form')?.scrollIntoView({ block: 'nearest' });
+	const field = document.activeElement;
+	const form = field?.closest('form');
+	if (!field || !form) return;
+	bringIntoView(form);
+	bringIntoView(field);
 }
 
 /** Has the song wait while a note is written. It goes on after, where it was. */
@@ -691,7 +700,7 @@ async function copy(getText: () => string, said: string) {
 	} catch {
 		getTextToCopy = getText;
 		showText();
-		textToCopy.scrollIntoView({ block: 'nearest' });
+		bringIntoView(textToCopy);
 		return false;
 	}
 }
@@ -810,8 +819,16 @@ window.addEventListener('storage', ({ key }) => {
 });
 // While the browser had the page put by, for its Back button, it may have told it nothing.
 window.addEventListener('pageshow', ({ persisted }) => persisted && takeUp(notes, replies));
-// Say, for the keyboard on the screen.
 window.addEventListener('resize', keepFormInView);
+// On most phones a keyboard on the screen leaves the window as high as it is, and covers a part of it. The page is as much
+// longer meanwhile, so that a form at its end can be above that too.
+visualViewport?.addEventListener('resize', () => {
+	const { height, scale } = visualViewport as VisualViewport;
+	const covered = innerHeight - height * scale;
+	const isKeyboard = covered > leastKeyboard;
+	document.documentElement.style.setProperty('--covered', isKeyboard ? `${covered}px` : '0px');
+	if (isKeyboard) keepFormInView();
+});
 
 mixes.show(song.mixes, player.mix);
 const kept = readKept<Partial<Draft>>(keptDraft);

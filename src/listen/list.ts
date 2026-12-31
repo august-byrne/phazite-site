@@ -6,7 +6,8 @@
 
 import { describeWriter, sort, type Note } from './notes';
 import { makeOffer, type Offer } from './offer';
-import { clone, find, reducedMotion, setAttribute, setChildren, setText, showEach, showEachIn, type Shown } from './page';
+import { bringIntoView, clone, find, reducedMotion, setAttribute, setChildren, setText, showEach, showEachIn } from './page';
+import type { Shown } from './page';
 import type { Player } from './player';
 import type { Replies } from './replies';
 import { clampTime, describeBar, formatExactTime, getBarAt, getSectionAt, type Mix, type Section } from './song';
@@ -178,7 +179,7 @@ export class NoteList {
 	/** Goes to where the song is, wherever the reader was, and along with it from there. */
 	goToSong() {
 		this.place = this.getHere()?.id;
-		bringIntoView(this.findPlace());
+		goTo(this.findPlace());
 		this.scrolledAt = performance.now();
 	}
 
@@ -186,7 +187,7 @@ export class NoteList {
 	reveal(item: Note | NoteOffer) {
 		const id = getRowID(item);
 		if (!document.getElementById(id)) this.filter(undefined);
-		return bringIntoView(document.getElementById(id));
+		return goTo(document.getElementById(id));
 	}
 
 	/** Has the list start where the reader was, this far down, or else where the song is: from the top before its first note. */
@@ -345,8 +346,8 @@ function isInView(row: HTMLElement | null) {
 	return box !== undefined && box.bottom > 0 && box.top < find('.dock').getBoundingClientRect().top;
 }
 
-function bringIntoView(row: HTMLElement | null) {
-	row?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+function goTo(row: HTMLElement | null) {
+	if (row) bringIntoView(row, reducedMotion.matches ? 'auto' : 'smooth');
 	return row;
 }
 

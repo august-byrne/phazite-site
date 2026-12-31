@@ -59,7 +59,8 @@ body {
 	min-height: 100vh;
 	min-height: 100svh;
 	margin: 0;
-	padding-bottom: var(--dock);
+	/* Or what a keyboard on the screen covers of the window (listen.ts). */
+	padding-bottom: max(var(--dock), var(--covered, 0px) + 0.75rem);
 	background: var(--pz-background);
 	color: var(--pz-text);
 	font: 1rem/1.5 'Inter Variable', system-ui, sans-serif;

@@ -2,8 +2,8 @@
 // Opens a share link with two mixes in a real browser, from the server as Cloudflare runs it, and does what a listener does:
 // plays the song, goes to a bar, changes the mix, leaves a note and replies to it. It is for what no other browser says:
 // whether the song goes on without another press once the mix is changed, which a phone may refuse, whether nothing is heard
-// then of how that mix starts, and whether the page hears at once of what others write. And it opens the page with
-// everyone's usage numbers, which its script draws.
+// then of how that mix starts, whether the page hears at once of what others write, and whether a form is in view whole,
+// as each browser scrolls in its own way. And it opens the page with everyone's usage numbers, which its script draws.
 // What fails says what happened on the page until then, and leaves a picture in the folder that PICTURES names, if one is.
 // Needs ffmpeg and the server's pages (`npm run build`). Usage: node browsers/page.mjs <safari, iphone, iphone-18, firefox
 // or webkit>
@@ -240,6 +240,11 @@ test('a share link in a real browser', async (t) => {
 
 	await part('a reply is written under its note', async () => {
 		await browser.click('#card .reply');
+		// Whole between the header and the dock: what a browser takes for in view may be behind that.
+		const [header, form, dock] = await browser.run(`
+			const read = (what) => document.querySelector(what).getBoundingClientRect();
+			return [read('header').bottom, [read('#card form').top, read('#card form').bottom], read('.dock').top];`);
+		assert.ok(form[0] >= header && form[1] <= dock, `The form is at ${form}, between ${header} and ${dock}.`);
 		await browser.type('#card textarea', 'Thank you');
 		await browser.click('#card [type=submit]');
 		await browser.waitFor("return window.shown['Thank you']");
