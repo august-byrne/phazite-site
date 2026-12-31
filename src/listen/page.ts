@@ -36,17 +36,56 @@ export function setChildren(element: Element, children: readonly Element[]) {
 	}
 }
 
-/** Makes a change that puts elements like those before in their place, and has the keyboard stay on the same one. */
+/** Something on the page that shows an item, and changes with it. */
+export interface Shown<T> {
+	readonly element: HTMLElement;
+	show(item: T): void;
+}
+
+/** Shows each item in a view, the same as before for one with the same key. Returns the views, in the items' order. */
+export function showEach<T>(
+	items: readonly T[],
+	before: ReadonlyMap<string, Shown<T>>,
+	getKey: (item: T) => string,
+	make: (item: T) => Shown<T>
+): ReadonlyMap<string, Shown<T>> {
+	const views = new Map<string, Shown<T>>();
+	for (const item of items) {
+		const key = getKey(item);
+		const view = before.get(key) ?? make(item);
+		view.show(item);
+		views.set(key, view);
+	}
+	return views;
+}
+
+/** The same, with the views in an element, in the items' order. */
+export function showEachIn<T>(element: Element, ...[items, before, ...rest]: Parameters<typeof showEach<T>>) {
+	const views = showEach(items, before, ...rest);
+	setChildren(
+		element,
+		[...views.values()].map(({ element }) => element)
+	);
+	return views;
+}
+
+/** Makes a change that may move elements, which then have the keyboard no more, and has it stay on the same one. */
 export function keepFocus(change: () => void) {
 	const focused = document.activeElement as HTMLElement | null;
-	const id = focused?.closest('[id]')?.id;
 	change();
-	if (!focused || !id || focused.isConnected) return;
-	const holder = document.getElementById(id);
-	const alike = [...(holder?.querySelectorAll('button') ?? [])].find(
-		({ className, dataset }) => className === focused.className && dataset.name === focused.dataset.name
-	);
-	(focused.id ? holder : alike)?.focus({ preventScroll: true });
+	if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
+}
+
+/** Has a form be sent with Ctrl or Cmd and Enter, and cancelled with Escape. */
+export function takeKeys(form: HTMLElement, send: () => void, cancel: () => void) {
+	form.addEventListener('keydown', (event) => {
+		const isSent = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+		if (event.isComposing || !(isSent || event.key === 'Escape')) return;
+		// Or else Firefox would press the button that has the keyboard then, with the same key.
+		event.preventDefault();
+		if (isSent) send();
+		else cancel();
+	});
 }
 
 //==============================================================================

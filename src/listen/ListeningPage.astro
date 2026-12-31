@@ -74,7 +74,7 @@ const { sound, version } = song.mixes[0];
 			</div>
 			<p id="how" class="hint in-song">Play the song, or drag it to a place. Add note puts a note at the pointer.</p>
 			<p id="kept" class="hint" role="status" hidden></p>
-			<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="The notes as text" readonly hidden></textarea>
+			<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Text to copy" readonly hidden></textarea>
 
 			{/* Over the pointer: the notes the song has just played past, each for a moment, and the note that is open or being
 			written, or what was deleted or cancelled, to have back. */}
@@ -174,10 +174,39 @@ const { sound, version } = song.mixes[0];
 				<div class="foot">
 					<span class="tick"><LucideIcon name="check" /> Done</span>
 					<span class="name"></span>
+					<button type="button" class="link reply">Reply</button>
 					<button type="button" class="link edit">Edit</button>
 					<button type="button" class="link delete">Delete</button>
 				</div>
+				<ol class="replies" aria-label="Replies"></ol>
 			</div>
+		</template>
+
+		<template id="reply">
+			<li>
+				<p class="text" dir="auto"></p>
+				<div class="foot">
+					<span class="creator">Creator</span>
+					<span class="name"></span>
+					<button type="button" class="link edit" aria-label="Edit your reply">Edit</button>
+					<button type="button" class="link delete" aria-label="Delete your reply">Delete</button>
+				</div>
+			</li>
+		</template>
+
+		<template id="reply-form">
+			<li>
+				<form>
+					<textarea rows="2" maxlength="2000" dir="auto" aria-label="Reply" placeholder="Write a reply" required></textarea>
+					<div class="who">
+						<input type="text" maxlength="60" autocomplete="nickname" aria-label="Your name" placeholder="Your name" />
+						<div class="ways">
+							<button type="button" class="link cancel">Cancel</button>
+							<button type="submit" class="pz-button primary">Send</button>
+						</div>
+					</div>
+				</form>
+			</li>
 		</template>
 
 		{/* Not for the Tab key, under which it would come and go: all the notes are, in their view. */}

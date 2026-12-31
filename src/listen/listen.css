@@ -521,6 +521,10 @@ footer,
 	gap: 0.5rem;
 }
 
+.who input {
+	flex: 1;
+}
+
 .first,
 .when {
 	padding-inline-end: 2.75rem;
@@ -561,7 +565,7 @@ footer,
 	text-overflow: ellipsis;
 }
 
-.bubble :is(input, textarea),
+form :is(input, textarea),
 .text-to-copy {
 	width: 100%;
 	min-width: 0;
@@ -573,23 +577,23 @@ footer,
 	color: var(--pz-text-bright);
 }
 
-.bubble textarea,
+form textarea,
 .text-to-copy {
 	display: block;
 	resize: vertical;
 }
 
-.bubble :is(input, textarea):focus-visible {
+form :is(input, textarea):focus-visible {
 	border-color: var(--pz-focus);
 	outline-offset: -1px;
 }
 
-.bubble ::placeholder {
+form ::placeholder {
 	color: var(--pz-text-muted);
 	opacity: 1;
 }
 
-.bubble #note-time {
+#note-time {
 	flex: none;
 	width: 5.5rem;
 	padding-inline: 0.25rem;
@@ -630,6 +634,11 @@ footer,
 	font-size: 0.875rem;
 }
 
+/* So that the last word there is where the line ends. */
+.foot:has(.link:not([hidden])) {
+	margin-inline-end: -0.5rem;
+}
+
 /* What the song's maker has ticked off. */
 .tick {
 	display: flex;
@@ -645,7 +654,7 @@ footer,
 	height: 1rem;
 }
 
-.done :is(.text, .time) {
+.done > :is(.text, .time) {
 	color: var(--pz-text-muted);
 }
 
@@ -660,8 +669,48 @@ footer,
 	margin-block: -0.625rem;
 }
 
-.foot .link:last-child {
-	margin-inline-end: -0.5rem;
+/* The replies to it, with the form for one that is being written. */
+.replies {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.625rem;
+	margin: 0.625rem 0 0.25rem;
+	padding: 0 0 0 0.75rem;
+	border-inline-start: 2px solid var(--pz-control-border);
+	list-style: none;
+}
+
+.replies form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.5rem;
+}
+
+.replies .who {
+	flex-wrap: wrap;
+}
+
+.replies .ways {
+	display: flex;
+	gap: 0.5rem;
+	margin-inline-start: auto;
+}
+
+.replies .who input {
+	flex-basis: 7rem;
+	width: auto;
+}
+
+/* One of the song's maker. */
+.creator {
+	margin-inline-end: 0.5rem;
+	padding-inline: 0.375rem;
+	border-radius: 4px;
+	background: var(--selected);
+	color: var(--pz-text-bright);
+	font-size: 0.75rem;
+	font-weight: 600;
+	line-height: 1.25rem;
 }
 
 /* On its card. */
@@ -669,7 +718,7 @@ footer,
 	padding-inline: 1rem;
 }
 
-#card .offer {
+#card > .offer {
 	margin: -0.625rem -0.875rem -0.625rem 0;
 }
 
@@ -730,7 +779,7 @@ footer,
 	font-weight: 600;
 }
 
-.part ol {
+.part > ol {
 	display: grid;
 	gap: 0.125rem;
 	margin: 0.25rem -0.75rem 0;
@@ -738,20 +787,17 @@ footer,
 	list-style: none;
 }
 
-.part :is(.note, .offer) {
-	position: relative;
-	padding: 0.625rem 0.75rem;
-}
-
-.part .offer {
+.part > ol > li > .offer {
 	padding: 0.125rem 0.125rem 0.125rem 0.75rem;
 }
 
 .part .note {
+	position: relative;
 	display: grid;
-	grid-template: 'time text' auto 'bar foot' auto / 4.25rem minmax(0, 1fr);
+	grid-template: 'time text' auto 'bar foot' auto '. replies' auto / 4.25rem minmax(0, 1fr);
 	column-gap: 0.75rem;
 	align-items: start;
+	padding: 0.625rem 0.75rem;
 	border-radius: var(--pz-radius);
 }
 
@@ -772,7 +818,11 @@ footer,
 	grid-area: foot;
 }
 
-/* A press anywhere on it plays it. */
+.part .replies {
+	grid-area: replies;
+}
+
+/* A press anywhere on it plays it, but for what is there to press or to write in. */
 .part .time::after {
 	content: '';
 	position: absolute;
@@ -780,9 +830,12 @@ footer,
 	border-radius: inherit;
 }
 
+.part :is(.foot .link, .replies form, .replies .offer) {
+	position: relative;
+}
+
 /* Not in the way until the note is open, though the keyboard gets there. */
 .part .foot .link {
-	position: relative;
 	opacity: 0;
 	pointer-events: none;
 }
@@ -1091,7 +1144,7 @@ canvas {
 		z-index: auto;
 	}
 
-	[data-view='song'] body:has(#writing:not([hidden])) .head {
+	[data-view='song'] body:has(#writing:not([hidden]), #card:not([hidden]) form) .head {
 		display: none;
 	}
 
@@ -1158,7 +1211,7 @@ canvas {
 		padding: 0;
 	}
 
-	.who {
+	#writing .who {
 		padding-inline-end: 2.75rem;
 	}
 
@@ -1173,18 +1226,18 @@ canvas {
 
 /* A window that a keyboard on the screen has made low has the form over the strip, which says where that is, and no map. */
 @media (width < 30em) and (24em <= height < 34em), (width < 45em) and (30em <= height < 34em) {
-	[data-view='song']:has(#writing:not([hidden])) {
+	[data-view='song']:has(#writing:not([hidden]), #card:not([hidden]) form) {
 		--readout: 0rem;
 		--wave: 6rem;
 		--transport: 4.75rem;
 		scroll-padding-top: 0.75rem;
 	}
 
-	[data-view='song']:has(#writing:not([hidden])) header {
+	[data-view='song']:has(#writing:not([hidden]), #card:not([hidden]) form) header {
 		position: static;
 	}
 
-	[data-view='song']:has(#writing:not([hidden])) :is(.readout, #map) {
+	[data-view='song']:has(#writing:not([hidden]), #card:not([hidden]) form) :is(.readout, #map) {
 		display: none;
 	}
 }

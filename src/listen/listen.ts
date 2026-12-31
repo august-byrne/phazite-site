@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the listening page does (ListeningPage.astro): the player (player.ts), and the notes, each written at a moment of
 // the song and kept in the listener's browser (notes.ts) or, on a song that came by a link, for everyone who has that
-// (shared-notes.ts). It shows the song (timeline.ts), with a bubble over the pointer for the note that is open or being
-// written there and for those it plays past (passing.ts), or else all the notes (list.ts). Of a song with several mixes one
-// plays, and all of this goes along as another does (mixes.ts).
+// (shared-notes.ts), who can reply to them (replies.ts). It shows the song (timeline.ts), with a bubble over the pointer for
+// the note that is open or being written there and for those it plays past (passing.ts), or else all the notes (list.ts).
+// Of a song with several mixes one plays, and all of this goes along as another does (mixes.ts).
 
-import { barsLit, describeRow, getRowID, makeNote, makeOffer, NoteList, restTime, type NoteActions, type Offer } from './list';
+import { barsLit, getRowID, makeNote, NoteList, restTime, type NoteActions, type NoteOffer } from './list';
 import { MixSwitch } from './mixes';
-import { countNotes, findMoment, isPlace, keep, makePlace, Notes, readKept, writeNotes } from './notes';
+import { countNotes, findMoment, isPlace, keep, keptName, makeID, makePlace, Notes, readKept, writeNotes } from './notes';
 import type { Note, NoteKeeper } from './notes';
-import { clone, find, keepFocus, setAttribute, setText, whenLetGo } from './page';
+import { makeOffer } from './offer';
+import { clone, find, keepFocus, setAttribute, setText, showEachIn, takeKeys, whenLetGo, type Shown } from './page';
 import { PassingNotes } from './passing';
 import { Player } from './player';
+import { Replies, type Draft as ReplyDraft } from './replies';
 import { SharedNotes } from './shared-notes';
 import {
 	clampTime,
@@ -40,14 +42,16 @@ const timeline = new Timeline(player);
 const notes: NoteKeeper = song.address
 	? new SharedNotes(song, player.mix, song.address)
 	: new Notes(song.id, player.mix);
+const replies = new Replies(notes, song.id);
 const passing = new PassingNotes(notes, player);
 const mixes = new MixSwitch();
-const keptName = 'phazite-listener';
 const keptDraft = `phazite-draft-${song.id}`;
+const goneText = 'The note you were replying to is gone.';
 
 const card = find('#card');
 const add = find('#add');
 const addLabel = find('span:last-child', add);
+const textToCopy = find<HTMLTextAreaElement>('#text-to-copy');
 const form = find<HTMLFormElement>('#writing');
 const timeField = find<HTMLInputElement>('#note-time');
 const earlier = find('#time-back');
@@ -59,9 +63,12 @@ let view: View = 'song';
 let open: string | undefined; // the note that is open, by its ID: the one pressed last
 let openedAt = 0; // where the song was then, in seconds
 let writing: Draft | undefined;
-let offers: readonly Offer[] = []; // what can be had back, the last one last
-let offered: Offer | undefined; // the one the card shows where no note is open
-let onCard: string | Offer | undefined; // what the card shows
+let hasBegun = replies.last !== undefined; // whether a reply was being written when the page closed, until its note is there
+let offers: readonly NoteOffer[] = []; // what can be had back, the last one last
+let offered: NoteOffer | undefined; // the one the card shows where no note is open
+let lost: readonly ReplyDraft[] = []; // what was being written to notes that are gone, as far as that shows
+let onCard: ReadonlyMap<string, Shown<Note | NoteOffer>> = new Map(); // what the card shows
+let getTextToCopy = () => ''; // what is written out there, as it is now
 let goesBackTo: number | undefined; // how far all the notes were scrolled, if the listener came from there to change one
 let goesOnAt: number | undefined; // where the song goes on, if it played when the listener began to write
 let isCarried = false; // whether the note being written goes along as the listener moves the strip
@@ -78,20 +85,21 @@ function showView(next: View) {
 	document.documentElement.dataset.view = view;
 	for (const link of document.querySelectorAll<HTMLAnchorElement>('.views a'))
 		link.setAttribute('aria-current', String(link.hash === `#${view}`));
-	find('#text-to-copy').hidden = true;
+	textToCopy.hidden = true;
 	find('#first').hidden = true;
 	// All the notes have it in its place.
 	offered = undefined;
 	showPlaces();
 	if (view === 'notes') {
+		showList();
 		showCard();
 		list.start(goesBackTo);
 		goesBackTo = undefined;
 	} else {
 		scrollTo(0, 0);
-		// Of the notes only one that the song is at.
+		// Of the notes only one that the song is at, or that is just being replied to.
 		const note = notes.find(open);
-		openNote(note && isNear(note.at) ? open : undefined);
+		openNote(note && (isNear(note.at) || replies.isWriting(open)) ? open : undefined);
 		form.scrollIntoView({ block: 'nearest' });
 	}
 	followSong();
@@ -132,7 +140,6 @@ const actions: NoteActions = {
 		openForm({ id, place, at, text, name });
 	},
 	remove(note) {
-		const { id, place, at, made, name } = note;
 		const draft = writing?.id === note.id ? writing : undefined;
 		const isLost = draft && isWritten();
 		notes.remove(note.id);
@@ -143,49 +150,71 @@ const actions: NoteActions = {
 			keepDraft();
 		}
 		if (isLost) offerDraft(draft);
-		offer({ kind: 'removed', id, place, at, made, name, text: 'Note deleted.', haveBack: () => putBack(note) });
+		const it: NoteOffer = {
+			...note,
+			kind: 'removed',
+			text: 'Note deleted.',
+			haveBack: () => putBack(note),
+			putAway: () => putAway(() => withdraw(it)),
+		};
+		offer(it);
 		showNotes();
-		bringToOffer();
-	},
-	putAway(it) {
-		withdraw(it);
-		showNotes();
-		find('#play').focus();
+		bringToOffer(it);
 	},
 };
-const list = new NoteList(player, actions);
+const list = new NoteList(player, actions, replies);
 
 function showNotes() {
 	const all = notes.getAll();
 	// What was deleted may be there again: with other words, say, or from another tab.
 	offers = offers.filter(({ kind, id }) => kind !== 'removed' || !notes.find(id));
-	list.show(all, offers);
+	showList();
 	form.hidden = !writing;
 	showCard();
 	showPlaces();
 
 	find('#count').textContent = all.length > 0 ? String(all.length) : '';
 	find('#copy').hidden = all.length === 0;
-	find('#text-to-copy').hidden = true;
+	textToCopy.hidden = true;
 	find('#how').hidden = all.some(({ isOthers }) => !isOthers);
-	find('#none').hidden = all.length + offers.length > 0 || !notes.isLoaded;
+	find('#none').hidden = all.length + getOffers().length > 0 || !notes.isLoaded;
 	const where = notes.describe();
 	const kept = find('#kept');
 	kept.hidden = !where;
 	kept.classList.toggle('warning', where?.isWarning ?? false);
 	setText(kept, where?.text ?? '');
+	lost = replies.lost;
 	followSong();
+}
+
+function showList() {
+	list.show(notes.getAll(), getOffers());
 }
 
 /** Shows the notes anew, as someone else changed them: another tab, or another listener. */
 function showChanged() {
-	const isCopied = document.activeElement?.matches('#text-to-copy');
+	const isCopied = document.activeElement === textToCopy;
 	const goesAlong = player.isPlaying && list.isWithSong;
+	const replying = document.activeElement?.closest<HTMLElement>('.replies form');
+	const before = lost;
 	list.keepPlace(() => {
 		keepFocus(showNotes);
 		if (isCopied) showText();
 	});
 	if (goesAlong) list.goToSong();
+	if (replying && !replying.isConnected) goOnFrom(replying);
+	else if (lost.some(({ id }) => !before.some((draft) => draft.id === id))) say(goneText, 'news');
+}
+
+/** Has the keyboard go on from a form for a reply that went from under its listener's hands. */
+function goOnFrom({ dataset }: HTMLElement) {
+	const note = notes.find(dataset.note);
+	// Another tab sent it.
+	if (note) return bringTo(note, '.reply');
+	const draft = lost.find(({ id }) => id === dataset.reply);
+	if (draft) return bringToOffer(makeLost(draft));
+	find('#play').focus({ preventScroll: true });
+	say(goneText, 'news');
 }
 
 /** The same, but neither from under a finger that is just pressing one nor while the page moves, which would stop it. */
@@ -198,12 +227,26 @@ function showOthers() {
 	if (arrived) takeSongAnew(arrived);
 	arrived = undefined;
 	showChanged();
+	if (hasBegun && notes.isLoaded) goOnWriting();
+}
+
+/** Goes on with the reply that was being written when the page closed, unless its listener has begun something else. */
+function goOnWriting() {
+	hasBegun = false;
+	const draft = replies.last;
+	if (!draft || writing || open || player.isPlaying) return;
+	const note = notes.find(draft.note);
+	if (!note) return openNote(draft.note);
+	player.goTo(note.at);
+	replies.goOn(draft);
 }
 
 /** Opens a note, or none: on the card over the pointer, and among the others. */
 function openNote(id: string | undefined) {
 	open = id;
 	openedAt = player.seconds;
+	// The form for a reply to another goes, if nothing is written there.
+	if (replies.leave(id)) showList();
 	list.setOpen(id);
 	showCard();
 }
@@ -211,14 +254,10 @@ function openNote(id: string | undefined) {
 /** Shows on the card the note that is open, or else what can be had back, unless a note is written or all of them show. */
 function showCard() {
 	const hadFocus = card.contains(document.activeElement);
-	const isFree = view === 'song' && !writing;
-	const note = isFree ? notes.find(open) : undefined;
-	const it = note ?? (isFree && offered && offers.includes(offered) ? offered : undefined);
-	const before = onCard;
-	onCard = it && describeRow(it);
+	const it = view === 'song' && !writing ? (notes.find(open) ?? findOffer()) : undefined;
 	keepFocus(() =>
 		passing.slide(() => {
-			if (onCard !== before) card.replaceChildren(...(it ? makeCard(it) : []));
+			onCard = showEachIn(card, it ? [it] : [], onCard, getRowID, makeCard);
 			card.hidden = !it;
 			if (it) card.scrollIntoView({ block: 'nearest' });
 		})
@@ -227,31 +266,65 @@ function showCard() {
 	if (hadFocus && !card.contains(document.activeElement)) find('#play').focus({ preventScroll: true });
 }
 
-function makeCard(it: Note | Offer) {
-	if ('kind' in it) return [makeOffer(it, actions)];
+function makeCard(it: Note | NoteOffer): Shown<Note | NoteOffer> {
+	if ('kind' in it) return makeOffer(it);
+	const note = makeNote(it, player, actions, replies);
 	const close = clone('#close');
 	close.addEventListener('click', () => openNote(undefined));
-	return [makeNote(it, player.mix, actions), close];
+	note.element.append(close);
+	return note;
+}
+
+/** What the card offers where no note shows: a reply that was being written to the open one, which is gone, say. */
+function findOffer() {
+	const lost = replies.lost.find(({ note }) => note === open);
+	if (lost) return makeLost(lost);
+	return offered && offers.includes(offered) ? offered : undefined;
+}
+
+/** All that can be had back. */
+function getOffers() {
+	return [...offers, ...replies.lost.map(makeLost)];
 }
 
 /** Offers something to have back: among the notes, and on the card, until something else is there. */
-function offer(it: Offer) {
+function offer(it: NoteOffer) {
 	offers = [...offers.filter((other) => getRowID(other) !== getRowID(it)), it];
 	offered = it;
 	open = undefined;
 }
 
-function withdraw(it: Offer) {
+function withdraw(it: NoteOffer) {
 	offers = offers.filter((other) => other !== it);
 }
 
-/** Has the keyboard at what brings back what was offered last. */
-function bringToOffer() {
-	const it = offers.at(-1);
-	const place = it && (view === 'song' ? card : list.reveal(it));
+/** Has something be offered no more. */
+function putAway(letGo: () => void) {
+	letGo();
+	showNotes();
+	find('#play').focus();
+}
+
+/** Has the keyboard at what brings something back. */
+function bringToOffer(it: NoteOffer) {
+	const place = view === 'song' ? card : list.reveal(it);
 	if (!place) return;
 	find('.link', place).focus({ preventScroll: true });
 	say(it.text);
+}
+
+/** What was being written to a note that is gone, to have it elsewhere. */
+function makeLost(draft: ReplyDraft): NoteOffer {
+	return {
+		...draft,
+		kind: 'lost',
+		at: findMoment(player.mix, draft.place),
+		made: Infinity,
+		text: goneText,
+		action: 'Copy reply',
+		haveBack: () => copy(() => draft.text, 'Reply copied.'),
+		putAway: () => putAway(() => replies.drop(draft)),
+	};
 }
 
 function putBack({ isDone, ...note }: Note) {
@@ -260,16 +333,17 @@ function putBack({ isDone, ...note }: Note) {
 	bringTo(note);
 }
 
-/** Opens a note, and has the keyboard go on from there, or from a part of it. */
+/** Opens a note, and has the keyboard go on from there, or from a part of it, if it is there. */
 function bringTo(note: Note, part?: string) {
 	openNote(note.id);
 	const place = view === 'song' ? card : list.reveal(note);
-	(place && part ? find(part, place) : place)?.focus({ preventScroll: true });
+	((part && place?.querySelector<HTMLElement>(part)) || place)?.focus({ preventScroll: true });
+	keepFormInView();
 }
 
-/** Has no note show over the pointer. */
+/** Has no note show over the pointer, but for one that is just being replied to. */
 function closeNotes() {
-	openNote(undefined);
+	if (!replies.isWriting(open)) openNote(undefined);
 	passing.clear();
 }
 
@@ -279,7 +353,7 @@ function followSong() {
 	if (view === 'notes' || writing) passing.clear();
 	else passing.follow();
 	// The card goes once the song has gone on for as long as a note stays lit, and then nothing takes its place.
-	if (view === 'song' && open && !isNear(openedAt)) {
+	if (view === 'song' && open && !isNear(openedAt) && !replies.isWriting(open)) {
 		offered = undefined;
 		openNote(undefined);
 	}
@@ -336,7 +410,6 @@ function takeMix(mix: Mix) {
 	player.take(mix, seconds);
 	if (writing) timeField.value = formatExactTime(writing.at);
 	passing.clear();
-	onCard = undefined;
 	showMixes();
 	showChanged();
 	timeline.show();
@@ -398,9 +471,9 @@ function write(draft: Draft) {
 	form.scrollIntoView({ block: 'nearest' });
 }
 
-/** Has the form be in view while someone writes there, though there is more above it now, or less room. */
+/** Has a form be in view while someone writes there, though there is more above it now, or less room. */
 function keepFormInView() {
-	if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' });
+	document.activeElement?.closest('form')?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Has the song wait while a note is written. It goes on after, where it was. */
@@ -491,7 +564,7 @@ function step(seconds: number) {
 function offerDraft(draft: Draft) {
 	const note = notes.find(draft.id);
 	const { place, at, name } = note ?? draft;
-	const it: Offer = {
+	const it: NoteOffer = {
 		kind: 'unsaved',
 		id: draft.id,
 		place,
@@ -505,8 +578,10 @@ function offerDraft(draft: Draft) {
 			if (!isWritten()) withdraw(it);
 			openForm({ ...draft, at: findMoment(player.mix, draft.place) });
 		},
+		putAway: () => putAway(() => withdraw(it)),
 	};
 	offer(it);
+	return it;
 }
 
 function save() {
@@ -542,10 +617,9 @@ function save() {
 function cancel() {
 	takeTime();
 	const note = notes.find(writing?.id);
-	const isLost = isWritten();
-	if (writing && isLost) offerDraft(writing);
+	const lost = writing && isWritten() ? offerDraft(writing) : undefined;
 	stopWriting();
-	if (isLost) bringToOffer();
+	if (lost) bringToOffer(lost);
 	else if (note) bringTo(note, '.edit');
 	else add.focus();
 }
@@ -573,11 +647,7 @@ form.addEventListener('submit', (event) => {
 	event.preventDefault();
 	save();
 });
-form.addEventListener('keydown', (event) => {
-	if (event.isComposing) return;
-	if (event.key === 'Escape') cancel();
-	else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save();
-});
+takeKeys(form, save, cancel);
 form.addEventListener('input', keepDraft);
 // After the press that comes to it, which in WebKit puts the caret there last.
 timeField.addEventListener('focus', () => setTimeout(selectTime));
@@ -604,30 +674,33 @@ find('#cancel').addEventListener('click', cancel);
 // Sending them.
 
 find('#copy').addEventListener('click', async () => {
-	const shown = getShown();
-	try {
-		await navigator.clipboard.writeText(writeNotes(song, player.mix, shown));
-		const label = find('#copy span:last-child');
-		label.textContent = 'Copied';
-		setTimeout(() => (label.textContent = 'Copy notes'), 2000);
-		say(`${countNotes(shown.length)} copied.`);
-	} catch {
-		showText();
-		find('#text-to-copy').scrollIntoView({ block: 'nearest' });
-	}
+	const getNotes = () => (view === 'notes' ? list.shown : notes.getAll());
+	const isDone = await copy(() => writeNotes(song, player.mix, getNotes()), `${countNotes(getNotes().length)} copied.`);
+	if (!isDone) return;
+	const label = find('#copy span:last-child');
+	label.textContent = 'Copied';
+	setTimeout(() => (label.textContent = 'Copy notes'), 2000);
 });
 
-function getShown() {
-	return view === 'notes' ? list.shown : notes.getAll();
+/** Copies a text and says so, or shows it, for the listener to copy, where the browser wouldn't. Returns whether it did. */
+async function copy(getText: () => string, said: string) {
+	try {
+		await navigator.clipboard.writeText(getText());
+		say(said);
+		return true;
+	} catch {
+		getTextToCopy = getText;
+		showText();
+		textToCopy.scrollIntoView({ block: 'nearest' });
+		return false;
+	}
 }
 
-/** Shows the notes as text, for the listener to copy where the browser wouldn't. */
 function showText() {
-	const field = find<HTMLTextAreaElement>('#text-to-copy');
-	field.value = writeNotes(song, player.mix, getShown());
-	field.hidden = false;
-	field.focus({ preventScroll: true });
-	field.select();
+	textToCopy.value = getTextToCopy();
+	textToCopy.hidden = false;
+	textToCopy.focus({ preventScroll: true });
+	textToCopy.select();
 }
 
 //==============================================================================
@@ -669,10 +742,6 @@ function say(text: string, kind: keyof typeof unsaid = 'done') {
 	}, 200);
 }
 
-function makeID() {
-	return crypto.randomUUID?.() ?? `${Date.now()}-${String(Math.random()).slice(2)}`;
-}
-
 player.onMove = () => {
 	if (isCarried) placeNote(player.seconds);
 	isCarried &&= player.isHeld;
@@ -697,11 +766,11 @@ timeline.onPick = (ids) => {
 };
 // Escape closes the notes, but not what can be had back.
 document.addEventListener('keydown', (event) => {
-	if (event.key === 'Escape' && view === 'song' && !form.contains(event.target as Node)) closeNotes();
+	if (event.key === 'Escape' && view === 'song' && !(event.target as Element).closest?.('form')) closeNotes();
 });
 list.onFilter = () => {
 	showPlaces();
-	find('#text-to-copy').hidden = true;
+	textToCopy.hidden = true;
 };
 list.onStep = ({ at, name, text }) => say(`${describe(at)}. ${name && `${name}: `}${text}`);
 window.addEventListener('hashchange', () => {
@@ -713,21 +782,34 @@ mixes.onPick = (number) => {
 	const mix = song.mixes.find((mix) => mix.number === number);
 	if (mix && mix.number !== player.mix.number) takeMix(mix);
 };
+replies.onAct = (id, part, said) => {
+	showNotes();
+	const note = notes.find(id);
+	if (note) bringTo(note, part);
+	if (said) say(said);
+};
 notes.onChange = () => whenLetGo(showOthers);
+notes.onLost = (note, reply) => {
+	replies.takeBack(note, reply);
+	notes.onChange();
+};
 notes.onSong = (next) => {
 	arrived = next;
 	notes.onChange();
 };
 // It may be gone: taken down, or over.
 player.onFail = () => notes.look();
-/** Takes up what another tab did. */
-function readNotes() {
-	notes.read();
+/** Takes up what another tab did with the notes, with the replies that are being written, or with both. */
+function takeUp(...keepers: readonly (NoteKeeper | Replies)[]) {
+	for (const keeper of keepers) keeper.read();
 	notes.onChange();
 }
-window.addEventListener('storage', ({ key }) => key === notes.keptAs && readNotes());
+window.addEventListener('storage', ({ key }) => {
+	const keeper = [notes, replies].find(({ keptAs }) => keptAs === key);
+	if (keeper) takeUp(keeper);
+});
 // While the browser had the page put by, for its Back button, it may have told it nothing.
-window.addEventListener('pageshow', ({ persisted }) => persisted && readNotes());
+window.addEventListener('pageshow', ({ persisted }) => persisted && takeUp(notes, replies));
 // Say, for the keyboard on the screen.
 window.addEventListener('resize', keepFormInView);
 
