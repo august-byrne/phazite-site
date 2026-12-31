@@ -108,7 +108,8 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 		const asked = { capabilities: { alwaysMatch: wants } };
 		const { sessionId, capabilities } = await insist(4, () => call('POST', '/session', asked));
 		session = `/session/${sessionId}`;
-		await post('/timeouts', { script: 120_000, pageLoad: 60_000 });
+		// Which only a hang reaches: on a busy Mac the first page of an iPhone just switched on takes over a minute.
+		await post('/timeouts', { script: 240_000, pageLoad: 240_000 });
 		return {
 			title: `${capabilities.browserName} ${capabilities.browserVersion} on ${capabilities.platformName}`,
 			open: (url) => post('/url', { url }),
