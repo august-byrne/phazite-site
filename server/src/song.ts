@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What Phazite says of a mix it shares: what the listening page shows of it (Mix, src/listen/song.ts), its song's title,
-// and the file its sound is in.
+// and the files that its sound and its stems are in.
 
-import type { Colour, Mix } from '../../src/listen/song.ts';
+import type { Colour, Mix, Stem } from '../../src/listen/song.ts';
 import { toFields, toList, toNumber, toText, toWhole } from './check.ts';
 import { limits } from './limits.ts';
 import { Refusal } from './refusal.ts';
 
-export type SharedSong = { title: string } & Omit<Mix, 'number' | 'sound'>;
+export type SharedSong = { title: string } & Omit<Mix, 'number' | 'sound' | 'stems'>;
 
 /** The shortest that a bar may be, in seconds. */
 const shortestBar = 0.0005;
 
-/** The file with a song's sound. */
+/** A file with sound. */
 export interface Sound {
 	bytes: number;
 	/** In hexadecimal digits. */
 	sha256: string;
+}
+
+/** The stems of a mix, and the file with their sound, which has a track for each, in this order. */
+export interface Stems {
+	tracks: Stem[];
+	sound: Sound;
 }
 
 const colours: Record<Colour, true> = {
@@ -45,13 +51,28 @@ export function readSong(value: unknown): SharedSong {
 	};
 }
 
-export function readSound(value: unknown): Sound {
-	const { bytes, sha256 } = toFields(value, 'sound');
+export function readSound(value: unknown, what = 'sound'): Sound {
+	const { bytes, sha256 } = toFields(value, what);
 	if (typeof bytes === 'number' && bytes > limits.soundBytes)
-		throw new Refusal('too_big', `The sound has more than ${limits.soundBytes} bytes.`);
+		throw new Refusal('too_big', `${what} has more than ${limits.soundBytes} bytes.`);
 	if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256))
-		throw new Refusal('bad_request', 'sound.sha256 is not 64 hexadecimal digits, in small letters.');
-	return { bytes: toWhole(bytes, 'sound.bytes', 1, limits.soundBytes), sha256 };
+		throw new Refusal('bad_request', `${what}.sha256 is not 64 hexadecimal digits, in small letters.`);
+	return { bytes: toWhole(bytes, `${what}.bytes`, 1, limits.soundBytes), sha256 };
+}
+
+/** Reads the stems that come with a mix, if there are any. */
+export function readStems(value: unknown): Stems | undefined {
+	if (value === undefined) return undefined;
+	const { tracks, sound } = toFields(value, 'stems');
+	const stems = toList(tracks, 'stems.tracks', limits.stems, (item, what) => {
+		const { name, colour } = toFields(item, what);
+		return { name: toText(name, `${what}.name`, limits.name), colour: readColour(colour, `${what}.colour`) };
+	});
+	if (stems.length === 0) throw new Refusal('bad_request', 'stems.tracks has no stem.');
+	// A note says by its name which one it is about.
+	if (new Set(stems.map(({ name }) => name)).size < stems.length)
+		throw new Refusal('bad_request', 'stems.tracks has two of the same name.');
+	return { tracks: stems, sound: readSound(sound, 'stems.sound') };
 }
 
 /** Where the bars start and, last, where the last one ends: in order, and all of them in the sound. */
@@ -66,17 +87,21 @@ function readBars(value: unknown, seconds: number) {
 function readSections(value: unknown, bars: number) {
 	const sections = toList(value, 'sections', limits.sections, (item, what) => {
 		const { name, bar, colour } = toFields(item, what);
-		if (typeof colour !== 'string' || !Object.hasOwn(colours, colour))
-			throw new Refusal('bad_request', `${what}.colour is not one of ${Object.keys(colours).join(', ')}.`);
 		return {
 			name: toText(name, `${what}.name`, limits.name),
 			bar: toWhole(bar, `${what}.bar`, 1, bars),
-			colour: colour as Colour,
+			colour: readColour(colour, `${what}.colour`),
 		};
 	});
 	if (sections.some(({ bar }, index) => index > 0 && bar <= (sections[index - 1]?.bar ?? 0)))
 		throw new Refusal('bad_request', 'sections are not in order.');
 	return sections;
+}
+
+function readColour(value: unknown, what: string) {
+	if (typeof value !== 'string' || !Object.hasOwn(colours, value))
+		throw new Refusal('bad_request', `${what} is not one of ${Object.keys(colours).join(', ')}.`);
+	return value as Colour;
 }
 
 /** A day as 2026-12-26. */

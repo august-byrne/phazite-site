@@ -11,6 +11,8 @@ export const limits = {
 	soundBytes: 95 * megabyte,
 	/** More than Opus ever needs for a second. */
 	soundBytesPerSecond: 75_000,
+	/** The stems that come with a mix. All of them are in one file, which is no larger than a song's. */
+	stems: 32,
 	seconds: 3 * 60 * 60,
 	title: 200,
 	name: 100,

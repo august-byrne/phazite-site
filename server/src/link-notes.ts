@@ -13,6 +13,8 @@ export type Place = {
 	at: number;
 	/** The same in bars, from 1 and with a fraction, by which it has its place on other mixes too. */
 	bar: number;
+	/** The stem it is about, by its name, where its writer heard that one alone. Otherwise nothing. */
+	stem: string;
 };
 
 /** What a note and a reply have in common, for whoever asks. */
@@ -72,7 +74,7 @@ type RemovedRow = {
 	made: number;
 };
 
-const noteColumns = ['id', 'writer', 'mix', 'version', 'at', 'bar', 'text', 'name', 'made', 'done'] as const;
+const noteColumns = ['id', 'writer', 'mix', 'version', 'at', 'bar', 'stem', 'text', 'name', 'made', 'done'] as const;
 const replyColumns = ['note', 'id', 'writer', 'text', 'name', 'made'] as const;
 const removedColumns = ['writer', 'kind', 'note', 'reply', 'made'] as const;
 

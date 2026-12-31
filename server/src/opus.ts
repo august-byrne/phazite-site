@@ -1,25 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Whether a file is what Phazite makes for a link: one song as Opus (RFC 6716) in an MP4 file (ISO/IEC 14496-12, and
-// "Encapsulation of Opus in ISO Base Media File Format"). Such a file has the sound in packets, mostly of 20 ms, and the
-// packets in chunks, and first of all an index that says where they are. A request has only a few milliseconds of
-// computing, so the server follows the index from chunk to chunk to the file's end, and looks at each packet in a few of
-// them: enough to notice a file that is mostly something else, as whoever makes one can't know which. That nothing was
-// damaged on the way the file's own checksum says, which the storage checks.
+// "Encapsulation of Opus in ISO Base Media File Format"), or its stems, each in a track of its own. Such a file has the
+// sound in packets, mostly of 20 ms, and the packets in chunks, those of the tracks in turn, and first of all an index
+// that says where they are. A request has only a few milliseconds of computing, so the server follows the index from chunk
+// to chunk to the file's end, and looks at each packet in a few of them: enough to notice a file that is mostly something
+// else, as whoever makes one can't know which. That nothing was damaged on the way the file's own checksum says, which the
+// storage checks.
 
 /** How much of a file to read for its index at first, in bytes. That of a song of five minutes is shorter. */
 const firstRead = 64 * 1024;
 /** Bytes. More than the index of the longest song needs. */
 const longestIndex = 4 * 1024 * 1024;
-/** How many bytes up to the sound may be something else than the index's tables: too few to hide a file in. */
+/** How many bytes for each track, up to the sound, may be something else than the index's tables: too few to hide a file
+in. */
 const mostBesides = 4096;
 /** In one box. */
 const mostBoxes = 50;
 /** More than three hours have, with a second in each as Phazite's. */
 const mostChunks = 12_000;
-/** Bytes. As much as ffmpeg puts into one. */
+/** Bytes. As much as ffmpeg puts into one. No more are read at once, either. */
 const longestChunk = 1024 * 1024;
 /** In one chunk. As many as ffmpeg makes of a quarter of an hour of silence. */
 const mostPackets = 50_000;
+/** Seconds between chunks of several tracks that are next to one another: a player reads a moment of all tracks at once. */
+const mostApart = 10;
 /** Bytes for each 20 ms: as many as Opus has for a frame, and how many those are. */
 const largestFrame = 1277;
 const samplesPerSecond = 48_000;
@@ -37,19 +41,46 @@ interface Box {
 }
 type Boxes = Map<string, DataView>;
 
-/** Says how long the sound in a file is, in seconds. Reads its bytes from one place to another through `read`. Numbers
-from 0 to 1 say where to look at it between the start and the end. Throws for a file that isn't Opus. */
+/** What the index says of one track. */
+interface Track {
+	seconds: number;
+	/** How many samples a packet has, and how many bytes. */
+	readLength: (packet: number) => number;
+	readSize: (packet: number) => number;
+	lastPacket: number;
+	chunks: Chunk[];
+	/** The bytes of its tables in the index. */
+	tables: number;
+}
+
+/** Some packets of a track, one right after the other: where in the file they are, the first of them, and how many. */
+interface Chunk {
+	start: number;
+	end: number;
+	first: number;
+	count: number;
+}
+
+/** Says how long the sound in each of a file's tracks is, in seconds: there are to be so many. Reads its bytes from one
+place to another through `read`. Numbers from 0 to 1 say where to look at it between the start and the end. Throws for a
+file that isn't Opus. */
 export async function measureSound(
 	read: (start: number, end: number) => Promise<Uint8Array>,
 	fileSize: number,
-	places: number[]
+	places: number[],
+	count = 1
 ) {
 	let front = await read(0, Math.min(firstRead, fileSize));
 	const needed = measureFront(front);
 	if (needed > front.length) front = await read(0, Math.min(needed, fileSize));
-	const { seconds, pieces } = readIndex(front, fileSize, places);
-	await Promise.all(pieces.map(async ({ start, end, check }) => check(await read(start, end))));
-	return seconds;
+	const { tracks, sound } = readIndex(front, fileSize, count);
+	const look = async ({ start, end, chunks }: Piece) => {
+		const bytes = await read(start, end);
+		for (const { track, chunk } of chunks)
+			checkPackets(track, chunk, bytes.subarray(chunk.start - start, chunk.end - start));
+	};
+	await Promise.all(choosePieces(lineUp(tracks, sound), sound, places).map(look));
+	return tracks.map(({ seconds }) => seconds);
 }
 
 /** How many bytes of a file to read for its index, by its first ones. */
@@ -64,16 +95,25 @@ function measureFront(bytes: Uint8Array) {
 	return index.end + 16;
 }
 
-/** Reads the index. Returns how long the sound is, and which chunks to look at: the first, the last and some between. */
-function readIndex(front: Uint8Array, fileSize: number, places: number[]) {
+/** Reads the index. Returns the tracks and where the sound is. */
+function readIndex(front: Uint8Array, fileSize: number, count: number) {
 	const view = toView(front);
 	const index = readBox(view, readBox(view, 0).end);
 	let sound = readBox(view, index.end);
 	if (sound.name === 'free' && sound.start === sound.end) sound = readBox(view, sound.end);
 	if (sound.name !== 'mdat' || sound.end !== fileSize) throw new NotOpus('The file has more in it than one sound.');
 
-	const movie = readBoxes(new DataView(view.buffer, view.byteOffset + index.start, index.end - index.start));
-	const track = openBox(movie, 'trak');
+	const boxes = listBoxes(new DataView(view.buffer, view.byteOffset + index.start, index.end - index.start));
+	const songs = boxes.filter(([name]) => name === 'trak');
+	if (songs.length !== count) throw new NotOpus(`The file has ${songs.length} tracks, not ${count}.`);
+	const unitsPerSecond = read32(getBox(toBoxes(boxes.filter(([name]) => name !== 'trak')), 'mvhd'), 12);
+	const tracks = songs.map(([, song]) => readTrack(readBoxes(song), unitsPerSecond));
+	const inTables = tracks.reduce((sum, { tables }) => sum + tables, 0);
+	if (index.end > inTables + mostBesides * count) throw new NotOpus('The index has something else in it.');
+	return { tracks, sound };
+}
+
+function readTrack(track: Boxes, unitsPerSecond: number): Track {
 	const media = openBox(track, 'mdia');
 	const about = openBox(media, 'minf');
 	const tables = openBox(about, 'stbl');
@@ -84,43 +124,82 @@ function readIndex(front: Uint8Array, fileSize: number, places: number[]) {
 	if (source.size !== 1 || read32(getBox(source, 'url '), 0) !== 1) throw new NotOpus('The sound is in another file.');
 	const skipped = readHead(getBox(tables, 'stsd'));
 
-	const { chunks, packets } = findChunks(getBox(tables, 'stsc'), getBox(tables, 'stco'), sound);
+	const { chunks, packets } = findChunks(getBox(tables, 'stsc'), getBox(tables, 'stco'));
 	const readLength = findLengths(getBox(tables, 'stts'), packets);
 	const readSize = findSizes(getBox(tables, 'stsz'), packets);
-	const inTables = ['stsc', 'stco', 'stts', 'stsz'].reduce((sum, name) => sum + getBox(tables, name).byteLength, 0);
-	if (index.end > inTables + mostBesides) throw new NotOpus('The index has something else in it.');
-
 	const lastPacket = packets - 1;
 	const seconds = (lastPacket * readLength(0) + readLength(lastPacket) - skipped) / samplesPerSecond;
 	if (seconds <= 0) throw new NotOpus('The file has no sound.');
-	checkEdit(getBox(openBox(track, 'edts'), 'elst'), skipped, seconds, read32(getBox(movie, 'mvhd'), 12));
+	checkEdit(getBox(openBox(track, 'edts'), 'elst'), skipped, seconds, unitsPerSecond);
+	const inTables = ['stsc', 'stco', 'stts', 'stsz'].reduce((sum, name) => sum + getBox(tables, name).byteLength, 0);
+	return { seconds, readLength, readSize, lastPacket, chunks, tables: inTables };
+}
 
-	/** Checks that the packets of a chunk are as long as the index says, and are all there is in it. */
-	const checkPackets = (first: number, count: number, bytes: Uint8Array) => {
-		let at = 0;
-		for (let packet = first; packet < first + count; packet += 1) {
-			const size = readSize(packet);
-			const samples = measurePacket(bytes, at, size);
-			// The index leaves out what is over at the end of the last.
-			if (packet === lastPacket ? readLength(packet) > samples : readLength(packet) !== samples)
-				throw new NotOpus('A packet is not as long as the index says.');
-			at += size;
-		}
-		if (at !== bytes.length) throw new NotOpus('There is something between the packets.');
-	};
+/** The chunks of all tracks as they are in the file: one right after the other, from the sound's start to its end. */
+function lineUp(tracks: Track[], sound: Box) {
+	const line = tracks.flatMap((track) => track.chunks.map((chunk) => ({ track, chunk })));
+	if (line.length > mostChunks) throw new NotOpus('The sound is in too many chunks.');
+	line.sort((a, b) => a.chunk.start - b.chunk.start);
+	if (line[0]?.chunk.start !== sound.start) throw new NotOpus('The sound does not start with the first chunk.');
+	let latest = 0;
+	line.forEach(({ track, chunk }, index) => {
+		const { start, first } = chunk;
+		const end = line[index + 1]?.chunk.start ?? sound.end;
+		if (end <= start || end > start + longestChunk) throw new NotOpus('The chunks are not where they should be.');
+		chunk.end = end;
+		const time = first * track.readLength(0);
+		if (time < latest - mostApart * samplesPerSecond) throw new NotOpus('The tracks are too far from one another.');
+		latest = Math.max(latest, time);
+	});
+	return line;
+}
+
+/** A part of the file to look at, with the chunks in it. */
+interface Piece {
+	start: number;
+	end: number;
+	chunks: ReturnType<typeof lineUp>;
+}
+
+/** Which parts of the file to look at: each track's first chunk, the file's last, and some between. */
+function choosePieces(line: ReturnType<typeof lineUp>, sound: Box, places: number[]) {
+	const packets = line.reduce((sum, { chunk }) => sum + chunk.count, 0);
 	// By how much of the file each chunk is, with its packets' sizes in the index: a large one is looked at more likely.
 	const wholeSize = sound.end - sound.start + 4 * packets;
 	const left = places.map((place) => sound.start + place * wholeSize).sort((a, b) => b - a);
-	const pieces: { start: number; end: number; check: (bytes: Uint8Array) => void }[] = [];
-	for (const { start, end, first, count } of chunks) {
+	const pieces: Piece[] = [];
+	let passed = 0;
+	for (const each of line) {
+		const { start, end, first, count } = each.chunk;
+		passed += count;
 		let isChosen = first === 0 || end === sound.end;
-		while ((left.at(-1) ?? Infinity) < end + 4 * (first + count)) {
+		while ((left.at(-1) ?? Infinity) < end + 4 * passed) {
 			left.pop();
 			isChosen = true;
 		}
-		if (isChosen) pieces.push({ start, end, check: (bytes) => checkPackets(first, count, bytes) });
+		if (!isChosen) continue;
+		// Neighbours are read together: a request asks for only so many parts.
+		const before = pieces.at(-1);
+		if (before?.end === start && end <= before.start + longestChunk) {
+			before.end = end;
+			before.chunks.push(each);
+		} else pieces.push({ start, end, chunks: [each] });
 	}
-	return { seconds, pieces };
+	return pieces;
+}
+
+/** Checks that the packets of a chunk are as long as the index says, and are all there is in it. */
+function checkPackets({ readLength, readSize, lastPacket }: Track, { first, count }: Chunk, bytes: Uint8Array) {
+	let at = 0;
+	for (let packet = first; packet < first + count; packet += 1) {
+		const size = readSize(packet);
+		const samples = measurePacket(bytes, at, size);
+		// The index leaves out what is over at the end of the last.
+		if (packet === lastPacket ? readLength(packet) > samples : readLength(packet) !== samples)
+			throw new NotOpus('A packet is not as long as the index says.');
+		at += size;
+	}
+	if (at !== bytes.length) throw new NotOpus('There is something between the packets.');
 }
 
 /** Reads how the sound is made. Returns how many samples a player leaves out at the start. */
@@ -135,23 +214,14 @@ function readHead(view: DataView) {
 	return head.getUint16(2);
 }
 
-/** Where in the file a chunk is, its first packet and how many it has. */
-interface Chunk {
-	start: number;
-	end: number;
-	first: number;
-	count: number;
-}
-
-/** The chunks, and how many packets there are. The chunks come one right after the other, to the end of the file. */
-function findChunks(countBox: DataView, placeBox: DataView, sound: Box) {
+/** A track's chunks, one after the other in the file, and how many packets there are. Where each chunk ends hangs on the
+other tracks. */
+function findChunks(countBox: DataView, placeBox: DataView) {
 	const counts = readTable(countBox, 3);
 	const places = readTable(placeBox, 1);
 	if (places.rows > mostChunks) throw new NotOpus('The sound is in too many chunks.');
 	const chunks: Chunk[] = [];
-	let start = places.read(0, 0);
 	let first = 0;
-	if (start !== sound.start) throw new NotOpus('The sound does not start with the first chunk.');
 	for (let row = 0; row < counts.rows; row += 1) {
 		const count = counts.read(row, 1);
 		if (count > mostPackets) throw new NotOpus('A chunk has too many packets.');
@@ -160,10 +230,9 @@ function findChunks(countBox: DataView, placeBox: DataView, sound: Box) {
 		if (counts.read(row, 0) !== chunks.length + 1 || next <= chunks.length + 1 || counts.read(row, 2) !== 1)
 			throw new NotOpus('The chunks are not in order.');
 		while (chunks.length + 1 < next) {
-			const end = chunks.length + 1 < places.rows ? places.read(chunks.length + 1, 0) : sound.end;
-			if (end <= start || end > start + longestChunk) throw new NotOpus('The chunks are not where they should be.');
-			chunks.push({ start, end, first, count });
-			start = end;
+			const start = chunks.length < places.rows ? places.read(chunks.length, 0) : 0;
+			if (start <= (chunks.at(-1)?.start ?? 0)) throw new NotOpus('The chunks are not where they should be.');
+			chunks.push({ start, end: start, first, count });
 			first += count;
 		}
 	}
@@ -222,17 +291,25 @@ function readBox(view: DataView, at: number): Box {
 	return { name: readName(view, at + 4), start: at + 8, end: at + size };
 }
 
-/** The boxes in one, from a place in it on. A song needs none twice. */
-function readBoxes(view: DataView, from = 0) {
-	const boxes: Boxes = new Map();
+/** The boxes in one, from a place in it on, by their names. */
+const readBoxes = (view: DataView, from = 0) => toBoxes(listBoxes(view, from));
+
+function listBoxes(view: DataView, from = 0) {
+	const boxes: [name: string, box: DataView][] = [];
 	for (let at = from; at < view.byteLength; ) {
 		const { name, start, end } = readBox(view, at);
 		if (end > view.byteLength) throw new NotOpus('A box is cut off.');
-		if (boxes.has(name)) throw new NotOpus('The file has more than one song.');
-		if (boxes.size === mostBoxes) throw new NotOpus('The index has something else in it.');
-		boxes.set(name, new DataView(view.buffer, view.byteOffset + start, end - start));
+		if (boxes.length === mostBoxes) throw new NotOpus('The index has something else in it.');
+		boxes.push([name, new DataView(view.buffer, view.byteOffset + start, end - start)]);
 		at = end;
 	}
+	return boxes;
+}
+
+/** The same by their names: none is there twice. */
+function toBoxes(list: ReturnType<typeof listBoxes>): Boxes {
+	const boxes = new Map(list);
+	if (boxes.size < list.length) throw new NotOpus('The index has a box twice.');
 	return boxes;
 }
 

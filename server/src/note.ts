@@ -16,6 +16,8 @@ export interface SentNote extends SentReply {
 	mix?: number;
 	/** The moment it is about, in seconds from the mix's start. */
 	at: number;
+	/** The mix's stem that it is about, by its name, if its writer heard that one alone. */
+	stem?: string;
 }
 
 export interface Report {
@@ -25,10 +27,11 @@ export interface Report {
 	from: string;
 }
 
-export function readNote({ mix, at, ...words }: Fields): SentNote {
+export function readNote({ mix, at, stem, ...words }: Fields): SentNote {
 	return {
 		...(mix !== undefined && { mix: toWhole(mix, 'mix', 1, Number.MAX_SAFE_INTEGER) }),
 		at: toNumber(at, 'at', 0, limits.seconds),
+		...(stem !== undefined && { stem: toText(stem, 'stem', limits.name, { isNeeded: false }) }),
 		...readReply(words),
 	};
 }

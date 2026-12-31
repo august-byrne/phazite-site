@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The songs' sound, a file for each mix: how it comes in, and is looked at before anyone hears it, how it goes out, in
-// the parts that a player asks for, and that none stays longer than its mix.
+// The songs' sound, a file for each mix and one for its stems: how it comes in, and is looked at before anyone hears it,
+// how it goes out, in the parts that a player asks for, and that none stays longer than its mix.
 
 import { answer } from './answers.ts';
 import { makeID } from './keys.ts';
-import type { StoredSound } from './link.ts';
+import type { ExpectedSound, StoredSound } from './link.ts';
 import { measureSound, NotOpus } from './opus.ts';
 import { Refusal } from './refusal.ts';
 
@@ -14,14 +14,14 @@ const leeway = 0.1;
 const contentType = 'audio/mp4';
 const day = 24 * 60 * 60_000;
 
-/** Makes the name that the sound of a new mix is to have in the bucket. The files are in folders by the day their mixes
-end. No other mix has the same one, and nobody is told it (checkSound() says why). */
+/** Makes the name that a file of a new mix is to have in the bucket. The files are in folders by the day their mixes
+end. No other file has the same one, and nobody is told it (checkSound() says why). */
 export function makeSoundPlace(link: string, ends: number) {
 	return `until/${getDay(ends)}/${link}-${makeID()}.m4a`;
 }
 
 /** Stores the sound a request brings, if it is the one that was announced, and is Opus. */
-export async function storeSound(request: Request, env: Env, sound: StoredSound & { seconds: number }) {
+export async function storeSound(request: Request, env: Env, sound: ExpectedSound) {
 	const { place, sha256 } = sound;
 	try {
 		// Straight from one to the other: none of it goes through the server's own hands.
@@ -40,7 +40,7 @@ export async function storeSound(request: Request, env: Env, sound: StoredSound 
 	}
 }
 
-async function checkSound(env: Env, { place, bytes, sha256, seconds }: StoredSound & { seconds: number }) {
+async function checkSound(env: Env, { place, bytes, sha256, seconds, tracks }: ExpectedSound) {
 	// Where to look at it hangs on its place too, which was made only once the file was announced. If its maker knew, there
 	// could be anything everywhere else. The same file for the same mix gets the same answer each time.
 	const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${place} ${sha256}`));
@@ -50,15 +50,16 @@ async function checkSound(env: Env, { place, bytes, sha256, seconds }: StoredSou
 		if (!piece) throw new Error('The bucket has lost a sound.');
 		return new Uint8Array(await piece.arrayBuffer());
 	};
-	let length: number;
+	let lengths: number[];
 	try {
-		length = await measureSound(read, bytes, places);
+		lengths = await measureSound(read, bytes, places, tracks);
 	} catch (error) {
 		if (error instanceof NotOpus) throw new Refusal('not_opus', error.message);
 		throw error;
 	}
-	if (Math.abs(length - seconds) > leeway)
-		throw new Refusal('not_the_sound', `The sound is ${length.toFixed(3)} seconds long, not ${seconds.toFixed(3)}.`);
+	const other = lengths.find((length) => Math.abs(length - seconds) > leeway);
+	if (other !== undefined)
+		throw new Refusal('not_the_sound', `The sound is ${other.toFixed(3)} seconds long, not ${seconds.toFixed(3)}.`);
 }
 
 /** Answers with a sound, or with the part of it that is asked for. */

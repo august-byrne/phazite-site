@@ -28,7 +28,7 @@ test('everyone with the link sees every note, and which are theirs', async () =>
 	assert.equal(answer.status, 200);
 	const { note } = await answer.json();
 	const { made, bar, ...rest } = note;
-	const about = { mix: 1, version: 'Second mix', at, text: 'The snare is <b>loud</b>', name: 'Ann' };
+	const about = { mix: 1, version: 'Second mix', at, stem: '', text: 'The snare is <b>loud</b>', name: 'Ann' };
 	assert.deepEqual(rest, { id: first, ...about, isDone: false, isMine: true, replies: [] });
 	assert.ok(Math.abs(bar - (1 + at / 2)) < 1e-9, `bar ${bar}`);
 	assert.ok(made >= before && made <= Date.now());
@@ -252,7 +252,7 @@ test('a note outlives its mix, and one that comes too late for that is about the
 	await share(owner, makeBars('Second mix', 8, 1), link);
 	assert.equal((await owner('DELETE', `/api/v1/links/${link.id}/mixes/1`)).status, 204);
 	const [{ made, isMine, isDone, replies, ...note }] = await getNotes(ann, link);
-	assert.deepEqual(note, { id, mix: 1, version: 'First mix', at: 9, bar: 5.5, text: 'Louder', name: 'Ann' });
+	assert.deepEqual(note, { id, mix: 1, version: 'First mix', at: 9, bar: 5.5, stem: '', text: 'Louder', name: 'Ann' });
 
 	// Its words can still change, and it stays where it was.
 	const say = async (sent) => (await (await put(ann, link, id, { text: 'Much louder', name: 'Ann', ...sent })).json()).note;

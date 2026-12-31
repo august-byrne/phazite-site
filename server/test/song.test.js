@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import { getBarPlace, getTimeAt } from '../../src/listen/song.ts';
 import { limits } from '../src/limits.ts';
 import { readNote, readReport } from '../src/note.ts';
-import { readSong, readSound } from '../src/song.ts';
+import { readSong, readSound, readStems } from '../src/song.ts';
 
 const song = {
 	title: 'House Groove',
@@ -155,6 +155,52 @@ test('a sound has a size and a checksum', () => {
 	for (const sha256 of ['a1', 'A1'.repeat(32), 'g1'.repeat(32), 5, undefined])
 		refuse(readSound, { ...sound, sha256 }, 'bad_request');
 	for (const value of [undefined, null, 'x']) refuse(readSound, value, 'bad_request');
+});
+
+describe('the stems of a mix', () => {
+	const tracks = [
+		{ name: 'Drums', colour: 'orange' },
+		{ name: 'Bass', colour: 'gray' },
+	];
+	const make = (count, change = () => ({})) =>
+		Array.from({ length: count }, (_, index) => ({ name: `Stem ${index}`, colour: 'blue', ...change(index) }));
+
+	test('are taken as they are, or are none', () => {
+		assert.deepEqual(readStems({ tracks, sound }), { tracks, sound });
+		assert.equal(readStems(undefined), undefined);
+		assert.equal(readStems({ tracks: make(limits.stems), sound }).tracks.length, limits.stems);
+	});
+
+	test('have only what the page knows, and names on one line', () => {
+		const more = [{ ...tracks[0], id: 5 }, { ...tracks[1], name: ' Bass\n1\u202e ' }];
+		assert.deepEqual(readStems({ tracks: more, sound: { ...sound, place: 'x' }, bars: [] }), {
+			tracks: [tracks[0], { name: 'Bass 1', colour: 'gray' }],
+			sound,
+		});
+	});
+
+	for (const [index, [value, reason]] of [
+		[null, 'bad_request'],
+		[[tracks], 'bad_request'],
+		[{ sound }, 'bad_request'],
+		[{ tracks: {}, sound }, 'bad_request'],
+		[{ tracks: [], sound }, 'bad_request'],
+		[{ tracks: ['Drums'], sound }, 'bad_request'],
+		[{ tracks: [{ name: 'Drums' }], sound }, 'bad_request'],
+		[{ tracks: [{ name: '', colour: 'blue' }], sound }, 'bad_request'],
+		[{ tracks: [{ name: 'Drums', colour: 'teal' }], sound }, 'bad_request'],
+		[{ tracks: [{ name: 'Drums', colour: 'toString' }], sound }, 'bad_request'],
+		[{ tracks: [{ name: 'x'.repeat(limits.name + 1), colour: 'blue' }], sound }, 'too_big'],
+		// A note says by its name which one it is about.
+		[{ tracks: make(2, () => ({ name: 'Drums' })), sound }, 'bad_request'],
+		[{ tracks: make(2, (index) => ({ name: index ? 'Drums' : ' Drums\n' })), sound }, 'bad_request'],
+		[{ tracks: make(limits.stems + 1), sound }, 'too_big'],
+		[{ tracks }, 'bad_request'],
+		[{ tracks, sound: { ...sound, sha256: 'none' } }, 'bad_request'],
+		[{ tracks, sound: { ...sound, bytes: 0 } }, 'bad_request'],
+		[{ tracks, sound: { ...sound, bytes: limits.soundBytes + 1 } }, 'too_big'],
+	].entries())
+		test(`are refused if they aren’t some (${index})`, () => refuse(readStems, value, reason));
 });
 
 test('a note has a time, a text and, if its writer likes, a name', () => {

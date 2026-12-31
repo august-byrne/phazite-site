@@ -16,7 +16,7 @@ import {
 	experimental_readRawConfig as readConfig,
 	unstable_getMiniflareWorkerOptions as getOptions,
 } from 'wrangler';
-import { makeOpus } from './mp4.js';
+import { makeOpus, makeStems } from './mp4.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const configPath = path.join(root, 'wrangler.jsonc');
@@ -51,8 +51,10 @@ export async function startServer({ vars = {}, main } = {}) {
 		/** Makes a link with its sound, or puts one more mix on one that is there. */
 		async share(ask, song = makeSong(), there = undefined) {
 			const link = await make(ask, song, there);
-			const response = await send(ask, link, song.file);
-			if (response.status !== 200) throw new Error(`Not sent: ${response.status} ${await response.text()}`);
+			const answers = [await send(ask, link, song.file)];
+			if (song.stemsFile) answers.push(await sendStems(ask, link, song.stemsFile));
+			for (const response of answers)
+				if (response.status !== 200) throw new Error(`Not sent: ${response.status} ${await response.text()}`);
 			return link;
 		},
 		/** Asks a link's own database. */
@@ -114,12 +116,18 @@ export async function make(ask, song, there = undefined) {
 }
 
 export const send = (ask, { upload }, file, options) => ask(upload.method, upload.url, { body: file, ...options });
+export const sendStems = (ask, { stemsUpload }, file, options) => send(ask, { upload: stemsUpload }, file, options);
 
 export const makeKey = () => randomBytes(32).toString('base64url');
 
-/** A song, as Phazite tells of it, and its sound. */
-export function makeSong({ seconds = 4, file = makeOpus({ seconds }), mix = 'Second mix', ...changes } = {}) {
+/** What Phazite tells of a file. */
+export const tellOf = (file) => ({ bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') });
+
+/** A song, as Phazite tells of it, and its sound, with that of its stems if there are names for some. */
+export function makeSong({ seconds = 4, file = makeOpus({ seconds }), mix = 'Second mix', stems = [], ...changes } = {}) {
 	const bars = Math.max(Math.floor(seconds / 2), 1);
+	const stemsFile = stems.length > 0 ? makeStems({ seconds, count: stems.length }) : undefined;
+	const tracks = stems.map((name, index) => ({ name, colour: index % 2 ? 'blue' : 'orange' }));
 	const body = {
 		title: 'House Groove',
 		version: { name: mix, date: '2026-12-26' },
@@ -127,10 +135,11 @@ export function makeSong({ seconds = 4, file = makeOpus({ seconds }), mix = 'Sec
 		bars: Array.from({ length: bars + 1 }, (_, bar) => (bar * seconds) / bars),
 		sections: [{ name: 'Intro', bar: 1, colour: 'orange' }],
 		waveform: Buffer.alloc(bars * 8, 100).toString('base64'),
-		sound: { bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') },
+		sound: tellOf(file),
+		...(stemsFile && { stems: { tracks, sound: tellOf(stemsFile) } }),
 		...changes,
 	};
-	return { body, file };
+	return { body, file, stemsFile };
 }
 
 /** Begins to ask for something by hand, to send its body in parts, or to hang up (`resetAndDestroy()`). */

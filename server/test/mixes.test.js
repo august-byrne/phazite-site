@@ -42,14 +42,15 @@ test('a new mix is heard on the link that is there, beside the one before', asyn
 	// at the file that came.
 	const tell = ({ body }, number, isReady) => {
 		const { title, version, sound } = body;
-		return { number, title, version: version.name, bytes: sound.bytes, isReady };
+		const missing = isReady ? [] : ['sound'];
+		return { number, title, version: version.name, bytes: sound.bytes, stems: 0, isReady, missing };
 	};
 	const { mixes: waiting, ...state } = await getState(ask, link);
 	assert.deepEqual(state, { id: link.id, page: link.page, ends, notes: 0, openNotes: 0 });
 	const withoutTimes = (mixes) => mixes.map(({ made, ends, ...mix }) => mix);
 	assert.deepEqual(withoutTimes(waiting), [tell(second, 2, false), tell(first, 1, true)]);
 	assert.deepEqual((await getSong(link)).mixes.map(({ number }) => number), [1]);
-	const [{ place }] = await askLink(link.id, 'SELECT place FROM mixes WHERE number = 2');
+	const [{ place }] = await askLink(link.id, 'SELECT place FROM sounds WHERE mix = 2');
 	await env.SONGS.put(place, second.file);
 	assert.equal(await hear(link, 2), 404);
 	await env.SONGS.delete(place);

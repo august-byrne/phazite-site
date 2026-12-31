@@ -25,14 +25,17 @@ const words: Partial<Record<Reason, string>> = {
 /** A link's song as JSON, as the listening page's scripts read it (Song, src/listen/song.ts). */
 export function writeSong(id: string, { title, ends, newest, others }: ShownSong) {
 	const facts = JSON.stringify({ id, address: `/api/v1/links/${id}`, ends, title });
-	const written = [newest, ...others].map(({ rest, ...mix }) => {
-		const facts = JSON.stringify({ ...mix, sound: getSoundAddress(id, mix.number) });
+	const written = [newest, ...others].map(({ rest, stems: tracks, ...mix }) => {
+		const sound = getSoundAddress(id, mix.number);
+		const stems = tracks && { tracks, sound: getStemsAddress(id, mix.number) };
+		const facts = JSON.stringify({ ...mix, sound, stems });
 		return `${facts.slice(0, -1)},${rest.slice(1)}`;
 	});
 	return `${facts.slice(0, -1)},"mixes":[${written.join(',')}]}`;
 }
 
 const getSoundAddress = (id: string, mix: number) => `/s/${id}/${mix}.m4a`;
+const getStemsAddress = (id: string, mix: number) => `/s/${id}/${mix}-stems.m4a`;
 
 /** The listening page (src/listen/ListeningPage.astro) with a link's song. */
 export async function showSong(env: Env, id: string, song: ShownSong) {

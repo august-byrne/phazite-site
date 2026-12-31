@@ -19,6 +19,7 @@ export type BookedMix = {
 	owner: string;
 	title: string;
 	version: string;
+	/** Of all of its files. */
 	bytes: number;
 	made: number;
 	ends: number;
@@ -31,8 +32,8 @@ const atOnce = 50;
 export class Desk extends DurableObject<Env> {
 	static {
 		// Asked twice, each does what it does once. Not so a report, of which there would be two.
-		const { check, book, release, list, getDue, forgetPast } = this.prototype;
-		retryable(check, book, release, list, getDue, forgetPast);
+		const { check, book, release, resize, list, getDue, forgetPast } = this.prototype;
+		retryable(check, book, release, resize, list, getDue, forgetPast);
 	}
 
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -86,6 +87,11 @@ export class Desk extends DurableObject<Env> {
 	release(link: string, numbers?: number[]) {
 		if (!numbers) this.sql.exec('DELETE FROM mixes WHERE link = ?', link);
 		for (const number of numbers ?? []) this.sql.exec('DELETE FROM mixes WHERE link = ? AND number = ?', link, number);
+	}
+
+	/** Says how much room a mix takes from now on, as its stems have gone. */
+	resize(link: string, number: number, bytes: number) {
+		this.sql.exec('UPDATE mixes SET bytes = ? WHERE link = ? AND number = ?', bytes, link, number);
 	}
 
 	/** The mixes on someone's links, the newest first. */

@@ -21,6 +21,12 @@ export interface Section {
 	colour: Colour;
 }
 
+/** A part of a mix by itself, such as its drums, which a listener switches on and off. */
+export interface Stem {
+	name: string;
+	colour: Colour;
+}
+
 export interface Song {
 	/** The listener's notes are kept under it. */
 	id: string;
@@ -39,6 +45,9 @@ export interface Mix {
 	number: number;
 	/** Where its sound is. */
 	sound: string;
+	/** Its stems, if it came with them, and where their sound is: all in one file, each in a track of its own, in this
+	order. */
+	stems?: { tracks: Stem[]; sound: string };
 	/** Its name, and the day it was made, as 2026-12-26. */
 	version: { name: string; date: string };
 	/** How long its sound is. */

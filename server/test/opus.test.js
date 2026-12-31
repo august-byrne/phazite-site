@@ -4,16 +4,23 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { measureSound, NotOpus } from '../src/opus.ts';
-import { describeSong, makeBox, makeOpus, makePacket, writeSong } from './mp4.js';
+import { describeSong, makeBox, makeOpus, makePacket, makeStems, writeSong, writeTracks } from './mp4.js';
 
-/** Measures a file as the server does. `reads` gets each part that it asks for. */
-function measure(file, chances = [0.5], reads = []) {
+/** Measures the tracks of a file as the server does. `reads` gets each part that it asks for. */
+function measureTracks(file, count, chances = [0.5], reads = []) {
 	const read = async (start, end) => {
 		assert.ok(start >= 0 && start < end && end <= file.length, `There is nothing from ${start} to ${end}.`);
 		reads.push({ start, end });
 		return new Uint8Array(file.subarray(start, end));
 	};
-	return measureSound(read, file.length, chances);
+	return measureSound(read, file.length, chances, count);
+}
+
+/** The same for a file with one. */
+async function measure(file, chances, reads) {
+	const [seconds, ...others] = await measureTracks(file, undefined, chances, reads);
+	assert.equal(others.length, 0);
+	return seconds;
 }
 
 /** The file of a song that `change` was at. */
@@ -128,6 +135,74 @@ describe('a file of Opus', () => {
 	});
 });
 
+describe('a file with stems', () => {
+	const getChunk = (file, track, chunk) => {
+		let at = 0;
+		for (let count = 0; count <= track; count += 1) at = file.indexOf('stco', at) + 4;
+		return file.readUInt32BE(at + 8 + 4 * chunk);
+	};
+
+	test('says how long each of them is', async () => {
+		assert.deepEqual(await measureTracks(makeStems({ seconds: 30.25, count: 5 }), 5), Array(5).fill(30.25));
+		assert.deepEqual(await measureTracks(makeStems({ count: 1 }), 1), [2]);
+		const unlike = [2, 3.5, 1].map((seconds) => describeSong({ seconds }));
+		assert.deepEqual(await measureTracks(writeTracks(unlike), 3), [2, 3.5, 1]);
+	});
+
+	test('is looked at where each of them starts, in one part, where the file ends, and at places between', async () => {
+		const file = makeStems({ seconds: 200, count: 4 });
+		const reads = [];
+		await measureTracks(file, 4, [0.5], reads);
+		// The index is longer than what is read first, so it is read whole.
+		const pieces = reads.slice(2);
+		assert.equal(pieces.length, 3);
+		assert.deepEqual(pieces[0], { start: getChunk(file, 0, 0), end: getChunk(file, 0, 1) });
+		assert.deepEqual(pieces[1], { start: getChunk(file, 0, 100), end: getChunk(file, 1, 100) });
+		assert.deepEqual(pieces[2], { start: getChunk(file, 3, 200), end: file.length });
+	});
+
+	test('is read in parts that are no larger than a chunk may be', async () => {
+		const file = makeStems({ seconds: 60, count: 32, packetBytes: 1277, perChunk: 50 });
+		const reads = [];
+		await measureTracks(file, 32, [], reads);
+		assert.ok(reads.length < 8 && reads.every(({ start, end }) => end - start <= 1024 * 1024), JSON.stringify(reads));
+	});
+
+	test('has the tracks that were announced', async () => {
+		await assert.rejects(measureTracks(makeStems({ count: 3 }), 2), /has 3 tracks, not 2/);
+		await assert.rejects(measureTracks(makeStems({ count: 3 }), 4), /has 3 tracks, not 4/);
+		await assert.rejects(measureTracks(makeOpus(), 2), /has 1 tracks, not 2/);
+	});
+
+	test('has something else in none of them', async () => {
+		// Where each begins it is always looked at.
+		for (const track of [0, 1, 2]) {
+			const file = makeStems({ seconds: 200 });
+			noise(3000).copy(file, getChunk(file, track, 0));
+			await assert.rejects(measureTracks(file, 3, []), NotOpus);
+		}
+		const songs = [describeSong(), { ...describeSong(), codec: 'mp4a' }];
+		await assert.rejects(measureTracks(writeTracks(songs), 2), /not Opus/);
+	});
+
+	test('has their sound in turn, as a player reads a moment of all of them at once', async () => {
+		const songs = (seconds) => [1, 2].map(() => describeSong({ seconds }));
+		assert.deepEqual(await measureTracks(writeTracks(songs(10), { areApart: true }), 2), [10, 10]);
+		await assert.rejects(measureTracks(writeTracks(songs(12), { areApart: true }), 2), /too far from one another/);
+	});
+
+	test('has nothing between them, and each of them once', async () => {
+		const file = makeStems();
+		const second = file.indexOf('stco', file.indexOf('stco') + 4) + 12;
+		const place = file.readUInt32BE(second);
+		// Both tracks say that this chunk is theirs.
+		file.writeUInt32BE(getChunk(file, 0, 0), second);
+		await assert.rejects(measureTracks(file, 3), /where they should be/);
+		file.writeUInt32BE(place + 1, second);
+		await assert.rejects(measureTracks(file, 3), NotOpus);
+	});
+});
+
 describe('refused is', () => {
 	/** Each with a part of what the server says of it. */
 	const files = [
@@ -178,9 +253,10 @@ describe('refused is', () => {
 		],
 		['something behind the sizes', 'size of each packet', () => make(() => ({ hidden: noise(5000) }))],
 		['a table of another size', 'another size', () => poke('stco', 4, 2)],
-		['an index without a song', 'no "trak"', () => rename('trak', 'free')],
+		['an index without a song', 'has 0 tracks', () => rename('trak', 'free')],
 		['an index without sizes', 'no "stsz"', () => rename('stsz', 'free')],
-		['two songs', 'more than one song', () => make(() => ({ inside: [makeBox('trak')] }))],
+		['two songs', 'has 2 tracks', () => make(() => ({ inside: [makeBox('trak')] }))],
+		['two heads', 'a box twice', () => make(() => ({ inside: [makeBox('mvhd', Buffer.alloc(100))] }))],
 		['a box without a size', 'has no size', () => poke('mdia', -8, 0)],
 		['a box larger than the one it is in', 'A box is cut off', () => poke('minf', -8, (size) => size + 1)],
 		['a box larger than the file', 'A box is cut off', () => poke('minf', -8, 0x7fffffff)],
@@ -209,7 +285,7 @@ describe('refused is', () => {
 		['a size that is not the packet’s', 'as long as the index says', () => poke('stsz', 12, 641)],
 
 		['a first chunk somewhere else', 'with the first chunk', () => poke('stco', 8, (place) => place + 1)],
-		['no chunks', 'is cut off', () => make(() => ({ packets: [], lengths: [[0, 960]], edits: [[0, 312, 0x10000]] }))],
+		['no chunks', 'no sound', () => make(() => ({ packets: [], lengths: [[0, 960]], edits: [[0, 312, 0x10000]] }))],
 		[
 			'chunks in another order',
 			'where they should be',
@@ -303,4 +379,13 @@ test('looking at a large file takes a few milliseconds', async () => {
 	assert.equal(await measure(file), 2800);
 	const { user, system } = process.cpuUsage(start);
 	assert.ok(user + system < 50_000, 'It takes too long.'); // microseconds
+});
+
+test('so does looking at as many stems as there may be', async () => {
+	const file = makeStems({ seconds: 370, count: 32, packetBytes: 160 });
+	assert.ok(file.length > 90_000_000 && file.length < 100_000_000);
+	const start = process.cpuUsage();
+	assert.deepEqual(await measureTracks(file, 32, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]), Array(32).fill(370));
+	const { user, system } = process.cpuUsage(start);
+	assert.ok(user + system < 50_000, 'It takes too long.');
 });

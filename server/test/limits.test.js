@@ -95,7 +95,7 @@ test('a link that gets no place leaves nothing behind', async () => {
 	await book(1, { bytes: 1e12 });
 	const song = { title: 'x', version: { name: 'x', date: '' }, seconds: 1, bars: [], sections: [], waveform: '' };
 	const times = { made: 0, until: Date.now() + hour, ends: Date.now() + day };
-	const mix = { song, sound: { bytes: 1000, sha256: '' }, place: 'nowhere', ...times };
+	const mix = { song, sounds: [{ kind: 'sound', bytes: 1000, sha256: '', place: 'nowhere', stems: [] }], ...times };
 	assert.equal(await env.LINKS.getByName('noplace').begin('noplace', 'nobody', mix, '192.0.2.79', 1e12), 'full');
 	assert.deepEqual(await getTables('noplace'), []);
 	await unbook();

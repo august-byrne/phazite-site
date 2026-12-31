@@ -74,4 +74,8 @@ export const steps: readonly Step[] = [
 	CREATE TRIGGER mix_released AFTER DELETE ON mixes
 		BEGIN UPDATE totals SET bytes = bytes - OLD.bytes,
 			links = links - NOT EXISTS (SELECT 1 FROM mixes WHERE link = OLD.link); END;`,
+
+	// A mix takes less room once its stems have gone.
+	`CREATE TRIGGER mix_resized AFTER UPDATE OF bytes ON mixes
+		BEGIN UPDATE totals SET bytes = bytes + NEW.bytes - OLD.bytes; END;`,
 ];

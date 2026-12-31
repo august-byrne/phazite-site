@@ -14,7 +14,7 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 | `src/desk.ts` | What the links share: whose they are, how much room they take together, and the reports. One small database, which nobody waits for to listen or to leave notes. |
 | `src/usage.ts` | How Phazite is used, by everyone who sends it: the totals of each day, in a small database. |
 | `src/crashes.ts` | Where Phazite stopped, in its users' reports, in another. |
-| `phazite-songs` | The bucket with the songs' sound (R2), a file for each mix. |
+| `phazite-songs` | The bucket with the songs' sound (R2): a file for each mix, and one with the stems of a link's newest, if it came with some. |
 | `pages/` | The pages people see. `npm run build` makes them into `dist/`. |
 | `src/limits.ts` | How much the server takes, all in one place. |
 | `wrangler.jsonc` | What Cloudflare is to run, and the settings. |
@@ -23,7 +23,7 @@ It runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). The
 
 ## What it knows of people
 
-- **Of a mix:** its song's title, its version, bars, sections, waveform and sound, until it ends, is taken down or makes room for a newer one. Then all of it is deleted, or, if its sound never came, an hour later. Nothing of the project is ever sent.
+- **Of a mix:** its song's title, its version, bars, sections, waveform and sound, until it ends, is taken down or makes room for a newer one. Then all of it is deleted, or, if its sound never came, an hour later. If whoever shared it sent its stems along, their names, colours and sound too, until a newer mix is heard or this one goes. Nothing else of the project is ever sent.
 - **Of a note:** its time and bar, its text, the name its writer gave, if any, the version it is about, whether the song's owner ticked it off, and the replies to it, each with its text, its writer's name and whether that is the song's owner. It goes with the link. The last note that someone deleted of their own leaves the replies to it there, so that they can have it back with them, and that note and the last reply they deleted leave their IDs and when they were written. Nobody sees any of that, and it goes with the link too, or as soon as others' words need the room. Phazite keeps what it read of a song's notes on its user's computer, so they stay there after that.
 - **Of a report:** the link's address, the song's title, what was written, and the sender's name and email if they gave them. It stays for 90 days, even if the song goes before.
 - **Of who made what:** the SHA-256 of a random key that Phazite or the browser made. There are no accounts and no cookies.
@@ -38,7 +38,7 @@ The server writes down no requests, as a link's address is its key. Cloudflare k
 
 ## What a program asks for
 
-Phazite makes a link in two steps: it tells of the song's mix, and then sends the sound. Another mix goes to a link in the same two. It may ask again whenever no answer came: a sound or a note sent twice is there once, and a link or a mix that was made twice, and gets no sound, goes away by itself after an hour. A mix that still waits for its sound goes at once when the next one is made. Before Phazite sends a sound again, it asks how the link stands, and sends nothing if the mix's `isReady` says that the sound is here: the server doesn't wait for a file that it has.
+Phazite makes a link in two steps: it tells of the song's mix, and then sends the sound, and the stems if the mix has some. Another mix goes to a link in the same two. It may ask again whenever no answer came: a file or a note sent twice is there once, and a link or a mix that was made twice, and gets no sound, goes away by itself after an hour. A mix that still waits for one of its files goes at once when the next one is made. Before Phazite sends a file again, it asks how the link stands, and sends only what the mix's `missing` names: the server doesn't wait for a file that it has.
 
 **The key** says whose a link or a note is: 32 random bytes as base64url (43 letters), which the program makes once and keeps to itself. It goes with each request as `Authorization: Bearer <key>`. Who loses it can't take the link down anymore, only wait for its end.
 
@@ -46,18 +46,18 @@ Phazite makes a link in two steps: it tells of the song's mix, and then sends th
 
 | Address | What it does |
 |---|---|
-| `POST /api/v1/links` | Makes a link for a song (below). Answers 201 with `id`, `page` (the link to send), `mix` (the number of this one), `ends` and `upload` (`method` and `url`: where its sound goes). Phazite takes both addresses only if they are this server's own: its key goes with the sound. |
-| `POST /api/v1/links/<id>/mixes` | Puts one more mix on a link, for its owner, and answers the same. A link has the five newest: the oldest goes once the sound of a sixth is here, or sooner if the mixes have thousands of bars. |
-| `PUT <upload.url>` | Takes a mix's sound, with its `Content-Length`. Listeners have the mix once that is done, and the link opens with its first. The sound has to be here within an hour. |
-| `GET /api/v1/links` | The key's links: `most`, how many it may have at the same time, `mostMixes`, how many mixes one has, and `links`, the one with the newest mix first, each as the next address tells of it. A link that can't be asked right now is there without `notes`, `openNotes` and its mixes' `isReady`. |
-| `GET /api/v1/links/<id>` | How it stands with one, for its owner: `id`, `page`, `ends`, `notes` (how many), `openNotes` (how many of them aren't ticked off) and `mixes`, the newest first, each with `number`, `title`, `version`, `bytes`, `made`, `ends` and `isReady` (its sound is here). |
+| `POST /api/v1/links` | Makes a link for a song (below). Answers 201 with `id`, `page` (the link to send), `mix` (the number of this one), `ends`, `upload` (`method` and `url`: where its sound goes) and, if it has stems, `stemsUpload` (the same for their file). Phazite takes these addresses only if they are this server's own: its key goes with the sound. |
+| `POST /api/v1/links/<id>/mixes` | Puts one more mix on a link, for its owner, and answers the same. A link has the five newest: the oldest goes once a sixth is heard, or sooner if the mixes have thousands of bars. |
+| `PUT <upload.url>`, `PUT <stemsUpload.url>` | Takes a mix's sound, or the file with its stems, with its `Content-Length`. Listeners have the mix once all of it is here, whichever comes first, and the link opens with its first. That has to be within an hour. The stems of the mix before go then: only the newest has some. |
+| `GET /api/v1/links` | The key's links: `most`, how many it may have at the same time, `mostMixes`, how many mixes one has, and `links`, the one with the newest mix first, each as the next address tells of it. A link that can't be asked right now is there without `notes`, `openNotes` and its mixes' `stems`, `isReady` and `missing`. |
+| `GET /api/v1/links/<id>` | How it stands with one, for its owner: `id`, `page`, `ends`, `notes` (how many), `openNotes` (how many of them aren't ticked off) and `mixes`, the newest first, each with `number`, `title`, `version`, `bytes` (of all its files), `made`, `ends`, `stems` (how many it has), `isReady` (listeners have it) and `missing` (which of its files are still to come: `sound`, `stems`). |
 | `DELETE /api/v1/links/<id>` | Takes it down, at once, with its mixes, its notes and the replies. |
 | `DELETE /api/v1/links/<id>/mixes/<n>` | Takes one mix down. The notes on it stay, unless it was the last. |
-| `GET /api/v1/links/<id>/song` | What the page shows of the song: `title`, `ends` and `mixes`, the newest first. For a page that is open as a new mix comes. Everyone may ask, also without a key. |
-| `GET /api/v1/links/<id>/notes` | Its notes, in the song's order: `notes`, each with `id`, `mix` and `version` (what it is about, though that mix may be gone), `at`, `bar`, `text`, `name`, `made`, `isDone`, `isMine` and `replies`, the oldest first, each with `id`, `text`, `name`, `made`, `isMine` and `isFromOwner` (the song's owner wrote it). And `mixes`, those that listeners have, each with `number`, `title`, `version`, `made` and `ends`. Everyone may ask, also without a key. With the last answer's `ETag` in `If-None-Match`, the answer is 304 while nothing is new. |
-| `PUT /api/v1/links/<id>/notes/<note>` | Adds a note, or changes one of the key's own: `mix`, `at`, `text` and `name`, which may be empty. Answers with the `note`. It is about the newest mix if it names none, or one that has gone meanwhile. The program chooses the note's ID: 8 to 64 letters, digits and hyphens. |
+| `GET /api/v1/links/<id>/song` | What the page shows of the song: `title`, `ends` and `mixes`, the newest first, each with the address of its `sound`. If the newest has `stems`, they are its `tracks`, as they were sent, and the address of their `sound`. For a page that is open as a new mix comes. Everyone may ask, also without a key. |
+| `GET /api/v1/links/<id>/notes` | Its notes, in the song's order: `notes`, each with `id`, `mix` and `version` (what it is about, though that mix may be gone), `at`, `bar`, `stem` (the name of the stem it is about, though that may be gone too, or nothing), `text`, `name`, `made`, `isDone`, `isMine` and `replies`, the oldest first, each with `id`, `text`, `name`, `made`, `isMine` and `isFromOwner` (the song's owner wrote it). And `mixes`, those that listeners have, each with `number`, `title`, `version`, `made` and `ends`. Everyone may ask, also without a key. With the last answer's `ETag` in `If-None-Match`, the answer is 304 while nothing is new. |
+| `PUT /api/v1/links/<id>/notes/<note>` | Adds a note, or changes one of the key's own: `mix`, `at`, `text` and `name`, which may be empty, and `stem`, the name of one, if it is about that alone. Answers with the `note`. It is about the newest mix if it names none, or one that has gone meanwhile. The program chooses the note's ID: 8 to 64 letters, digits and hyphens. |
 | `DELETE /api/v1/links/<id>/notes/<note>` | Takes a note away, with the replies to it. Its writer may, and the link's owner. If its writer sends it again, before they delete another note on the link, it has its replies back, and isn't ticked off anymore. |
-| `PUT /api/v1/links/<id>/notes/<note>/done` | Ticks a note off, for the link's owner, and answers with the `note`. If its writer changes the text or the place, it is open again. |
+| `PUT /api/v1/links/<id>/notes/<note>/done` | Ticks a note off, for the link's owner, and answers with the `note`. If its writer changes the text, the place or the stem, it is open again. |
 | `DELETE /api/v1/links/<id>/notes/<note>/done` | Takes the tick away. |
 | `PUT /api/v1/links/<id>/notes/<note>/replies/<reply>` | Adds a reply to a note, or changes one of the key's own: `text` and `name`, which may be empty. Answers with the `note`, its replies with it. Everyone with the link may reply, also to a note that is ticked off, which stays so. The program chooses the reply's ID, as it does a note's. |
 | `DELETE /api/v1/links/<id>/notes/<note>/replies/<reply>` | Takes a reply away. Its writer may, and the link's owner. If its writer sends it again, before they delete another reply on the link, it is in its old place. |
@@ -87,12 +87,27 @@ A mix of a song, as both `POST` addresses take it (this one has two bars):
 }
 ```
 
+If its stems go along, it has these too:
+
+```json
+{
+	"stems": {
+		"tracks": [
+			{ "name": "Drums", "colour": "orange" },
+			{ "name": "Bass", "colour": "blue" }
+		],
+		"sound": { "bytes": 156000, "sha256": "<64 hexadecimal digits, in small letters>" }
+	}
+}
+```
+
 - `bars` are where the bars start and, last, where the last one ends.
 - `sections` are in order, each from the bar where it starts, and may be none. Their colours are `orange`, `skyBlue`, `bluishGreen`, `yellow`, `blue`, `vermilion`, `reddishPurple` and `gray`.
 - `waveform` is how loud the song is, a byte for each slice of it, in base64: 1 to 64 slices a bar, the same number for all.
 - The sound is Opus in an MP4 file with its index in front, as long as the song, to a tenth of a second. Phazite's have 256 kbit/s. `ffmpeg -i song.wav -c:a libopus -b:a 256k -movflags +faststart -f mp4 song.m4a` makes one too. An Ogg file won't do: Safari [gets its length wrong](https://bugs.webkit.org/show_bug.cgi?id=293310), and with it every place in the song.
+- `stems` are the parts of the mix, 1 to 32 of them, which play as the song together. Each has a name of its own, and one of the sections' colours. Their sound is one file, made as the song's, with a track for each stem, in this order, and each of them as long as the song. The tracks take turns in the file, a second of each or so, so that a player gets a moment of all stems with one request: they are never more than ten seconds apart, and there are at most 12,000 such pieces. Phazite's have 160 kbit/s for each stem, or less where the file would have more than the 95 MB it may. ffmpeg makes one of two stems so: `ffmpeg -i drums.wav -i bass.wav -map 0 -map 1 -c:a libopus -b:a 160k -chunk_duration 1000000 -movflags +faststart -f mp4 stems.m4a`.
 
-The server reads each part and refuses what it doesn't expect. In the sound's file it reads the index, and looks at the first piece, the last and up to eight between, to see that it is Opus and as long as it says. Which those are hangs on the link, so nobody who makes a file can know. The index may have 4 MB: enough for three hours of packets of 20 ms, which Phazite's are.
+The server reads each part and refuses what it doesn't expect. In a sound's file it reads the index, and looks at the first piece of each track, the last and up to eight between, to see that it is Opus and as long as it says. Which those are hangs on the link, so nobody who makes a file can know. The index may have 4 MB: enough for three hours of packets of 20 ms, which Phazite's are, or for as much of all stems together.
 
 **What Phazite's users agree to send** goes to two more addresses. It comes without a key, and nothing in it says whose it is.
 

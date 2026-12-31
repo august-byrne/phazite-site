@@ -46,21 +46,20 @@ test('a link that had one song has it as its first mix, with its notes', async (
 	const someone = makePerson({ key });
 	const { notes, openNotes, mixes } = await (await someone('GET', `/api/v1/links/${id}`)).json();
 	assert.deepEqual([notes, openNotes], [2, 2]);
-	const only = { number: 1, title, version: 'First mix', bytes: file.length, made, ends, isReady: true };
-	assert.deepEqual(mixes, [only]);
+	const only = { number: 1, title, version: 'First mix', bytes: file.length, made, ends, stems: 0 };
+	assert.deepEqual(mixes, [{ ...only, isReady: true, missing: [] }]);
 	assert.equal((await someone('GET', `/s/${id}`)).status, 200);
 	assert.ok(Buffer.from(await (await someone('GET', `/s/${id}/1.m4a`)).arrayBuffer()).equals(file));
 	// Whoever has the notes as they were hears that there is more to them now.
 	const known = { headers: { 'If-None-Match': '"7"' } };
 	assert.equal((await makePerson({ key: null })('GET', `/api/v1/links/${id}/notes`, known)).status, 200);
 	const told = await (await someone('GET', `/api/v1/links/${id}/notes`)).json();
-	assert.deepEqual(
-		told.notes.map(({ id, mix, version, at, bar, isDone, replies }) => [id, mix, version, at, bar, isDone, replies]),
-		[
-			['the-second', 1, 'First mix', 1, 1.5, false, []],
-			['the-first', 1, 'First mix', 5, 3.5, false, []],
-		]
-	);
+	const tell = ({ made, text, name, isMine, ...note }) => note;
+	const same = { mix: 1, version: 'First mix', stem: '', isDone: false, replies: [] };
+	assert.deepEqual(told.notes.map(tell), [
+		{ id: 'the-second', at: 1, bar: 1.5, ...same },
+		{ id: 'the-first', at: 5, bar: 3.5, ...same },
+	]);
 	const reply = `/api/v1/links/${id}/notes/the-first/replies/the-reply`;
 	const { note } = await (await someone('PUT', reply, { body: { text: 'Done', name: '' } })).json();
 	assert.deepEqual(note.replies.map(({ text, isFromOwner }) => [text, isFromOwner]), [['Done', true]]);

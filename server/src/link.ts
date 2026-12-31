@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // One link: the mixes of a song on it and the listeners' notes, in a small database of its own. Each mix ends by itself,
-// on its day, and the link with its last one: then nothing is left of it. Their sounds are files in the bucket. Whoever
-// listens to the link (live.ts) is told of each change of what it gives them.
+// on its day, and the link with its last one: then nothing is left of it. Their sounds are files in the bucket: one for
+// each mix, and one more for the stems that the newest came with, if any. Whoever listens to the link (live.ts) is told of
+// each change of what it gives them.
 
 import { retryable } from 'cloudflare:durable-objects';
 import { DurableObject } from 'cloudflare:workers';
-import { getBarPlace } from '../../src/listen/song.ts';
+import { getBarPlace, type Stem } from '../../src/listen/song.ts';
 import { limits } from './limits.ts';
 import { LinkNotes, type NoteRow, type Place } from './link-notes.ts';
 import { steps } from './link-tables.ts';
@@ -18,18 +19,37 @@ import { hasTables, prepareTables } from './tables.ts';
 /** What a mix begins with. */
 export interface NewMix {
 	song: SharedSong;
-	sound: Sound;
-	/** The name its file is to have in the bucket, which no other mix has. */
-	place: string;
+	/** The files that come with it: its own sound, and that of its stems if it has any. */
+	sounds: NewSound[];
 	made: number;
-	/** Its sound has until then to arrive. */
+	/** They have until then to arrive. */
 	until: number;
 	ends: number;
 }
 
-/** A sound, and the name its file has in the bucket. */
+/** The two files that a mix may have: all of it, or its stems, each in a track of its own. */
+export type SoundKind = 'sound' | 'stems';
+
+/** A file with sound, and the name it has in the bucket, which no other has. */
 export interface StoredSound extends Sound {
 	place: string;
+}
+
+export interface NewSound extends StoredSound {
+	kind: SoundKind;
+	/** The stems in it, if it is theirs. */
+	stems: Stem[];
+}
+
+/** A file that is to arrive for a mix. */
+export interface ExpectedSound extends StoredSound {
+	/** How long each of its tracks is to be, and how many there are. */
+	seconds: number;
+	tracks: number;
+	/** Whether it is here already. */
+	isHere: boolean;
+	/** When its mix ends. */
+	ends: number;
 }
 
 /** A link's song as the page shows it, with the mixes that are heard. */
@@ -44,6 +64,8 @@ export interface ShownSong {
 /** A mix as the page shows it, but for its larger part, which is written out as JSON already. */
 export interface ShownMix extends Pick<SharedSong, 'version' | 'seconds'> {
 	number: number;
+	/** Which can be switched on and off, if any. */
+	stems?: Stem[];
 	rest: string;
 }
 
@@ -53,16 +75,13 @@ type Mix = {
 	version: string;
 	date: string;
 	seconds: number;
-	bytes: number;
-	sha256: string;
-	place: string;
 	made: number;
-	/** Its sound has until then to arrive. */
+	/** Its files have until then to arrive. */
 	until: number;
 	ends: number;
 	/** When the desk gave it its place. Until then nobody hears of it. */
 	booked: number | null;
-	/** When all of its sound was here. */
+	/** When all of its files were here. */
 	ready: number | null;
 	/** When it went, if something of it is still to go. */
 	over: number | null;
@@ -70,8 +89,21 @@ type Mix = {
 	size: number;
 };
 /** All of that. The larger part of a mix only its page needs. */
-const facts = `number, title, version, date, seconds, bytes, sha256, place, made, until, ends, booked, ready, over,
-	octet_length(rest) AS size`;
+const facts =
+	'number, title, version, date, seconds, made, until, ends, booked, ready, over, octet_length(rest) AS size';
+
+type SoundRow = {
+	mix: number;
+	kind: SoundKind;
+	bytes: number;
+	sha256: string;
+	place: string;
+	/** When all of it was here. */
+	here: number | null;
+	/** The stems in it, as JSON, and how much that is, in bytes. */
+	tracks: string;
+	size: number;
+};
 
 type LinkRow = { id: string; owner: string; last: number; changes: number };
 
@@ -121,27 +153,33 @@ export class Link extends DurableObject<Env> {
 	/** The mix is there before its place is taken: whatever breaks off in between, its end gives the place back. */
 	private async takePlace(
 		{ id, owner }: Pick<LinkRow, 'id' | 'owner'>,
-		{ song, sound, place, made, until, ends }: NewMix,
+		{ song, sounds, made, until, ends }: NewMix,
 		address: string,
 		most: number
 	) {
 		const { title, version, seconds, ...rest } = song;
+		const isIts = ({ place }: StoredSound) => place === sounds[0]?.place;
 		// Asked twice, as after an answer that got lost, it is the same mix.
-		if (!this.readMixes().some((mix) => mix.place === place))
+		if (!this.readSounds().some(isIts))
 			this.ctx.storage.transactionSync(() => {
 				this.sql.exec('UPDATE link SET last = last + 1');
 				this.sql.exec(
-					`INSERT INTO mixes (number, title, version, date, seconds, bytes, sha256, place, made, until, ends, rest)
-					VALUES ((SELECT last FROM link), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					...[title, version.name, version.date, seconds, sound.bytes, sound.sha256, place, made, until, ends],
-					JSON.stringify(rest)
+					`INSERT INTO mixes (number, title, version, date, seconds, made, until, ends, rest)
+					VALUES ((SELECT last FROM link), ?, ?, ?, ?, ?, ?, ?, ?)`,
+					...[title, version.name, version.date, seconds, made, until, ends, JSON.stringify(rest)]
 				);
+				for (const { kind, bytes, sha256, place, stems } of sounds)
+					this.sql.exec(
+						`INSERT INTO sounds (mix, kind, bytes, sha256, place, tracks)
+						VALUES ((SELECT last FROM link), ?, ?, ?, ?, ?)`,
+						...[kind, bytes, sha256, place, JSON.stringify(stems)]
+					);
 			});
-		const mix = this.readMixes().find((mix) => mix.place === place);
-		if (!mix || mix.over !== null) return 'not_found' satisfies Reason;
+		const number = this.readSounds().find(isIts)?.mix;
+		const mix = this.readMixes().find((mix) => mix.number === number);
+		if (number === undefined || !mix || mix.over !== null) return 'not_found' satisfies Reason;
 		await this.setClock();
-		const { number } = mix;
-		const booked = { link: id, number, owner, title, version: version.name, bytes: sound.bytes, made, ends };
+		const booked = { link: id, number, owner, title, version: version.name, bytes: addUp(sounds), made, ends };
 		const refused = await this.desk.book(booked, address, most);
 		if (refused) {
 			this.sql.exec('DELETE FROM mixes WHERE number = ?', number);
@@ -154,23 +192,37 @@ export class Link extends DurableObject<Env> {
 		return number;
 	}
 
-	/** Says which sound is to arrive for a mix, and whether it is here already. */
-	beginSound(owner: string, number: number) {
+	/** Says what is to arrive as this file of a mix. */
+	beginSound(owner: string, number: number, kind: SoundKind = 'sound'): ExpectedSound | Reason {
 		const link = this.readOwn(owner);
 		if (typeof link === 'string') return link;
 		const mix = this.readLiving().find((mix) => mix.number === number);
-		if (!mix) return 'not_found' satisfies Reason;
-		const { bytes, sha256, place, seconds, ends, ready } = mix;
-		return { bytes, sha256, place, seconds, ends, isHere: ready !== null };
+		const sound = this.findSound(number, kind);
+		if (!mix || !sound) return 'not_found';
+		const { bytes, sha256, place, here } = sound;
+		const { seconds, ends } = mix;
+		const tracks = kind === 'stems' ? readStems(sound).length : 1;
+		return { bytes, sha256, place, seconds, tracks, isHere: here !== null, ends };
 	}
 
-	/** A mix's sound is here, and listeners hear it. Says whether there still is such a mix. */
-	async finishSound(number: number) {
+	/** This file of a mix is here. Listeners hear the mix once all of its files are. Says whether there still is such a
+	file. */
+	async finishSound(number: number, kind: SoundKind = 'sound') {
 		return this.inTurn(async () => {
 			const mix = this.readMixes().find((mix) => mix.number === number);
-			if (!mix || mix.over !== null) return false;
-			if (mix.ready === null)
-				this.change(() => this.sql.exec('UPDATE mixes SET ready = ? WHERE number = ?', Date.now(), number));
+			const sound = this.findSound(number, kind);
+			if (!mix || mix.over !== null || !sound) return false;
+			if (sound.here === null) {
+				const now = Date.now();
+				const missing = this.readSounds().filter(({ mix, here }) => mix === number && here === null);
+				const isLast = missing.length === 1;
+				const arrive = () => {
+					this.sql.exec('UPDATE sounds SET here = ? WHERE mix = ? AND kind = ?', now, number, kind);
+					if (isLast) this.sql.exec('UPDATE mixes SET ready = ? WHERE number = ?', now, number);
+				};
+				if (isLast) this.change(arrive);
+				else this.write(arrive);
+			}
 			// It is heard, whatever becomes of those that make room for it.
 			await this.settle().catch(console.error);
 			return true;
@@ -224,13 +276,16 @@ export class Link extends DurableObject<Env> {
 				console.error(error);
 				isWritten = false;
 			}
-			await this.env.SONGS.delete(leaving.map(({ place }) => place));
+			const files = this.readSounds().filter(({ mix }) => leaving.some(({ number }) => number === mix));
+			await this.env.SONGS.delete(files.map(({ place }) => place));
 			const { id } = this.readLink() ?? {};
 			if (id) await this.desk.release(id, leaving.map(({ number }) => number));
+			// With what is known of its files.
 			for (const { number, ready, over } of leaving)
 				if (ready !== null || !isWritten || (over ?? now) + hour <= now)
 					this.sql.exec('DELETE FROM mixes WHERE number = ?', number);
 		}
+		await this.dropStems();
 		const left = this.readMixes();
 		if (left.length === 0) {
 			await this.forget();
@@ -245,6 +300,23 @@ export class Link extends DurableObject<Env> {
 			// If it hasn't rung yet, it rings for one that is gone, and nothing is lost by it.
 			console.error(error);
 			return false;
+		}
+	}
+
+	/** Lets the stems go of all mixes but the newest that is heard: listeners switch no others. */
+	private async dropStems() {
+		const [, ...older] = this.readMixes().filter(({ ready, over }) => ready !== null && over === null);
+		const files = this.readSounds();
+		const { id } = this.readLink() ?? {};
+		for (const { number } of older) {
+			const own = files.filter(({ mix }) => mix === number);
+			const stems = own.find(({ kind }) => kind === 'stems');
+			if (!id || !stems) continue;
+			// Should something of it fail, there is a next time.
+			await this.ctx.storage.setAlarm(Date.now() + tenMinutes).catch(console.error);
+			await this.env.SONGS.delete(stems.place);
+			await this.desk.resize(id, number, addUp(own) - stems.bytes);
+			this.sql.exec("DELETE FROM sounds WHERE mix = ? AND kind = 'stems'", number);
 		}
 	}
 
@@ -278,15 +350,21 @@ export class Link extends DurableObject<Env> {
 		const link = this.readOwn(owner);
 		if (typeof link === 'string') return link;
 		const mixes = this.readLiving();
+		const files = this.readSounds();
 		// One that waits for its sound counts only where there is no other: it may never come.
 		const heard = mixes.filter(({ ready }) => ready !== null);
 		return {
 			ends: getEnd(heard.length > 0 ? heard : mixes),
 			...this.notes.count(),
-			mixes: mixes.map(({ number, title, version, bytes, made, ends, ready }) => ({
-				...{ number, title, version, bytes, made, ends },
-				isReady: ready !== null,
-			})),
+			mixes: mixes.map(({ number, title, version, made, ends, ready }) => {
+				const own = files.filter(({ mix }) => mix === number);
+				return {
+					...{ number, title, version, bytes: addUp(own), made, ends },
+					stems: own.flatMap(readStems).length,
+					isReady: ready !== null,
+					missing: own.filter(({ here }) => here === null).map(({ kind }) => kind),
+				};
+			}),
 		};
 	}
 
@@ -298,14 +376,24 @@ export class Link extends DurableObject<Env> {
 			rest: this.readRest(number),
 		});
 		const [newest, ...others] = heard;
-		return { title: newest.title, ends: getEnd(heard), newest: show(newest), others: others.map(show) };
+		const stems = this.findSound(newest.number, 'stems');
+		return {
+			...{ title: newest.title, ends: getEnd(heard) },
+			newest: { ...show(newest), ...(stems && { stems: readStems(stems) }) },
+			others: others.map(show),
+		};
 	}
 
-	/** Where a mix's sound is, for a listener. */
-	getSound(number: number): StoredSound | Reason {
-		const mix = this.readLiving().find((mix) => mix.number === number);
-		if (!mix || mix.ready === null) return 'not_found';
-		return { place: mix.place, bytes: mix.bytes, sha256: mix.sha256 };
+	/** Where this file of a mix is, for a listener. */
+	getSound(number: number, kind: SoundKind = 'sound'): StoredSound | Reason {
+		const heard = this.readHeard();
+		if (typeof heard === 'string') return 'not_found';
+		// The others' stems are gone, or are about to go.
+		const mix = (kind === 'stems' ? heard.slice(0, 1) : heard).find((mix) => mix.number === number);
+		const sound = mix && this.findSound(number, kind);
+		if (!sound) return 'not_found';
+		const { place, bytes, sha256 } = sound;
+		return { place, bytes, sha256 };
 	}
 
 	/** All the notes, in the song's order, and which mixes are heard, unless whoever asks has them as they are. The tag says
@@ -321,7 +409,7 @@ export class Link extends DurableObject<Env> {
 	}
 
 	/** Adds a note, or changes one of the writer's own. */
-	putNote(writer: string, id: string, { mix: number, at, text, name }: SentNote) {
+	putNote(writer: string, id: string, { mix: number, at, stem = '', text, name }: SentNote) {
 		const heard = this.readHeard();
 		if (typeof heard === 'string') return heard;
 		const before = this.notes.find(id);
@@ -333,13 +421,13 @@ export class Link extends DurableObject<Env> {
 		if (!place) return 'bad_request' satisfies Reason;
 		const { mix, version, bar } = place;
 		// Whoever ticked it off had read this.
-		const isRead = before?.mix === mix && before.at === place.at && before.text === text;
+		const isRead = before?.mix === mix && before.at === place.at && before.stem === stem && before.text === text;
 		// Asked for twice, as after an answer that got lost, there is nothing new in it.
 		if (isRead && before.name === name) return this.notes.show(before, writer);
 		if (!(before || this.notes.hasRoomFor(writer)) || !this.hasRoom(id)) return 'too_many' satisfies Reason;
 		const done = isRead ? before.done : null;
 		const made = before?.made ?? this.notes.getTimeToWrite(id);
-		const row = { id, writer, mix, version, at: place.at, bar, text, name, made, done };
+		const row = { id, writer, mix, version, at: place.at, bar, stem, text, name, made, done };
 		this.change(() => this.notes.write(row));
 		return this.notes.show(row, writer);
 	}
@@ -413,7 +501,7 @@ export class Link extends DurableObject<Env> {
 
 	/** Where a moment in a mix is. If the mix isn't there anymore, as it may go while someone writes, it is the same moment
 	in the newest: nobody's words are lost for that. */
-	private findPlace(heard: [Mix, ...Mix[]], number: number | undefined, time: number): Place | undefined {
+	private findPlace(heard: [Mix, ...Mix[]], number: number | undefined, time: number): Omit<Place, 'stem'> | undefined {
 		const named = heard.find((mix) => mix.number === (number ?? heard[0].number));
 		if (named && time > named.seconds) return undefined;
 		const mix = named ?? heard[0];
@@ -424,7 +512,7 @@ export class Link extends DurableObject<Env> {
 	/** Whether there is room for more in the notes, beside what is said of the mixes. What people deleted gives way, but for
 	the note that is to be written, and only where that is enough. */
 	private hasRoom(note?: string) {
-		const taken = this.readMixes().reduce((sum, { size }) => sum + size, 0);
+		const taken = [...this.readMixes(), ...this.readSounds()].reduce((sum, { size }) => sum + size, 0);
 		const fits = () => this.sql.databaseSize - taken <= limits.notesBytes;
 		if (fits()) return true;
 		const removed = this.notes.listRemoved(note);
@@ -496,6 +584,21 @@ export class Link extends DurableObject<Env> {
 		return this.sql.exec<Mix>(`SELECT ${facts} FROM mixes ORDER BY number DESC`).toArray();
 	}
 
+	/** What is known of the files of all mixes, each mix's own sound before its stems. */
+	private readSounds() {
+		if (!hasTables(this.ctx.storage)) return [];
+		return this.sql
+			.exec<SoundRow>(
+				`SELECT mix, kind, bytes, sha256, place, here, tracks, octet_length(tracks) AS size FROM sounds
+				ORDER BY mix, kind`
+			)
+			.toArray();
+	}
+
+	private findSound(number: number, kind: SoundKind) {
+		return this.readSounds().find((sound) => sound.mix === number && sound.kind === kind);
+	}
+
 	/** Those that are heard or on their way. */
 	private readLiving() {
 		const now = Date.now();
@@ -540,3 +643,10 @@ function findDue(mixes: Mix[], now: number) {
 function getEnd(mixes: Mix[]) {
 	return Math.max(...mixes.map(({ ends }) => ends));
 }
+
+/** How many bytes these files have together. */
+export function addUp(sounds: readonly Sound[]) {
+	return sounds.reduce((sum, { bytes }) => sum + bytes, 0);
+}
+
+const readStems = ({ tracks }: Pick<SoundRow, 'tracks'>): Stem[] => JSON.parse(tracks);

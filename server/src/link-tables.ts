@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The tables of a link's database (link.ts): the link itself, its mixes, the notes on them and the replies to those.
+// The tables of a link's database (link.ts): the link itself, its mixes and their sound's files, the notes on them and the
+// replies to those.
 
 import { getBarPlace } from '../../src/listen/song.ts';
 import type { Step } from './tables.ts';
@@ -52,6 +53,30 @@ export const steps: readonly Step[] = [
 		made INTEGER NOT NULL,
 		PRIMARY KEY (writer, kind)
 	) WITHOUT ROWID;
+	UPDATE link SET changes = changes + 1;`,
+	// A mix has a file with its sound, and may have one with its stems.
+	`CREATE TABLE sounds (
+		mix INTEGER NOT NULL,
+		-- "sound" or "stems".
+		kind TEXT NOT NULL,
+		bytes INTEGER NOT NULL,
+		sha256 TEXT NOT NULL,
+		place TEXT NOT NULL,
+		-- When all of it was here.
+		here INTEGER,
+		-- What is said of each stem, in the order of the file's tracks.
+		tracks TEXT NOT NULL DEFAULT '[]',
+		PRIMARY KEY (mix, kind)
+	) WITHOUT ROWID;
+	INSERT INTO sounds (mix, kind, bytes, sha256, place, here)
+		SELECT number, 'sound', bytes, sha256, place, ready FROM mixes;
+	ALTER TABLE mixes DROP COLUMN bytes;
+	ALTER TABLE mixes DROP COLUMN sha256;
+	ALTER TABLE mixes DROP COLUMN place;
+	CREATE TRIGGER mix_gone AFTER DELETE ON mixes BEGIN DELETE FROM sounds WHERE mix = OLD.number; END;
+
+	-- The stem that a note is about, by its name.
+	ALTER TABLE notes ADD COLUMN stem TEXT NOT NULL DEFAULT '';
 	UPDATE link SET changes = changes + 1;`,
 ];
 

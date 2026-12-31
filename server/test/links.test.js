@@ -35,8 +35,8 @@ test('a song is shared, heard, listed and taken down', async () => {
 	const [{ made }] = await askDesk('SELECT made FROM mixes WHERE link = ?', link.id);
 	assert.ok(made >= before && made <= Date.now());
 	const tell = (isReady) => {
-		const only = { number: 1, title, version: version.name, bytes: sound.bytes, made, ends: link.ends, isReady };
-		return { ...place, notes: 0, openNotes: 0, mixes: [only] };
+		const only = { number: 1, title, version: version.name, bytes: sound.bytes, made, ends: link.ends, stems: 0 };
+		return { ...place, notes: 0, openNotes: 0, mixes: [{ ...only, isReady, missing: isReady ? [] : ['sound'] }] };
 	};
 	const state = async () => (await ask('GET', `/api/v1/links/${link.id}`)).json();
 	assert.deepEqual(await state(), tell(false));

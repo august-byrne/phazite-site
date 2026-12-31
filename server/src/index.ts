@@ -9,14 +9,14 @@ import { type Crashes, readCrash } from './crashes.ts';
 import { readUsage } from './day.ts';
 import type { Desk } from './desk.ts';
 import { findKey, getNetwork, makeID, readKey } from './keys.ts';
-import type { Link, NewMix } from './link.ts';
+import { addUp, type Link, type NewMix, type SoundKind } from './link.ts';
 import { limits } from './limits.ts';
 import { tellOfChanges } from './live.ts';
 import { readNote, readReply, readReport } from './note.ts';
 import { checkOwner } from './owner.ts';
 import { showPage, showReportForm, showSong, showTrouble, showUsage, writeSong } from './pages.ts';
 import { type Reason, Refusal } from './refusal.ts';
-import { readSong, readSound } from './song.ts';
+import { readSong, readSound, readStems } from './song.ts';
 import { site } from './site.ts';
 import { makeSoundPlace, sendSound, storeSound, sweepSounds } from './sound.ts';
 import type { Usage } from './usage.ts';
@@ -58,12 +58,14 @@ const routes: [string, Methods][] = [
 	['/', { GET: async () => Response.redirect(site, 302) }],
 	[`/s/${id}`, { GET: getPage }],
 	[`/s/${id}/${mix}\\.m4a`, { GET: getSound }],
+	[`/s/${id}/${mix}-stems\\.m4a`, { GET: getStems }],
 	[`/s/${id}/report`, { GET: getReportForm, POST: postReport }],
 	['/api/v1/links', { GET: getLinks, POST: postLink }],
 	[`/api/v1/links/${id}`, { GET: getLink, DELETE: deleteLink }],
 	[`/api/v1/links/${id}/mixes`, { POST: postMix }],
 	[`/api/v1/links/${id}/mixes/${mix}`, { DELETE: deleteMix }],
 	[`/api/v1/links/${id}/mixes/${mix}/sound`, { PUT: putSound }],
+	[`/api/v1/links/${id}/mixes/${mix}/stems`, { PUT: putStems }],
 	[`/api/v1/links/${id}/song`, { GET: getSong }],
 	[`/api/v1/links/${id}/notes`, { GET: getNotes }],
 	[`/api/v1/links/${id}/notes/${note}`, { PUT: putNote, DELETE: deleteNote }],
@@ -146,7 +148,7 @@ function getWait(reason: Reason) {
 //==============================================================================
 // What Phazite asks for.
 
-/** Makes a link for a song, and says where its sound goes. */
+/** Makes a link for a song, and says where its sound goes, and its stems. */
 async function postLink(asked: Asked) {
 	const { request, env } = asked;
 	const owner = await readKey(request);
@@ -154,12 +156,12 @@ async function postLink(asked: Asked) {
 	const id = makeID();
 	const mix = await readMix(asked, id);
 	const [network, room] = [getNetwork(request), readRoom(env)];
-	take(await getDesk(env).check({ owner, bytes: mix.sound.bytes }, network, room));
+	take(await getDesk(env).check({ owner, bytes: addUp(mix.sounds) }, network, room));
 	const number = take(await getLinkNamed(env, id).begin(id, owner, mix, network, room));
 	return answerNewMix({ ...asked, id, mix: number }, mix);
 }
 
-/** Puts one more mix of its song on a link, and says where its sound goes. */
+/** Puts one more mix of its song on a link, and says where its files go. */
 async function postMix(asked: Asked) {
 	const { request, env, id } = asked;
 	const owner = await readKey(request);
@@ -176,30 +178,47 @@ async function readMix({ request, env }: Asked, id: string): Promise<NewMix> {
 	const fields = await readFields(request, limits.songBytes);
 	const song = readSong(fields);
 	const sound = readSound(fields.sound);
-	if (sound.bytes > song.seconds * limits.soundBytesPerSecond)
-		throw new Refusal('too_big', 'The sound is too large for how long it is.');
+	const stems = readStems(fields.stems);
+	const longest = song.seconds * limits.soundBytesPerSecond;
+	if (sound.bytes > longest) throw new Refusal('too_big', 'The sound is too large for how long it is.');
+	if (stems && stems.sound.bytes > longest * stems.tracks.length)
+		throw new Refusal('too_big', 'The stems are too large for how long they are.');
 	const made = Date.now();
 	const until = made + readSetting(env, 'UPLOAD_HOURS') * hour;
 	const ends = made + readSetting(env, 'LINK_DAYS') * 24 * hour;
-	return { song, sound, place: makeSoundPlace(id, ends), made, until, ends };
+	const place = () => makeSoundPlace(id, ends);
+	const sounds: NewMix['sounds'] = [{ ...sound, kind: 'sound', stems: [], place: place() }];
+	if (stems) sounds.push({ ...stems.sound, kind: 'stems', stems: stems.tracks, place: place() });
+	return { song, sounds, made, until, ends };
 }
 
-function answerNewMix({ url, id, mix }: Asked, { ends }: NewMix) {
-	const upload = { method: 'PUT', url: `${url.origin}/api/v1/links/${id}/mixes/${mix}/sound` };
-	return answerJSON({ ...describe(url, { id, ends }), mix, upload }, 201);
+function answerNewMix({ url, id, mix }: Asked, { sounds, ends }: NewMix) {
+	const tell = (kind: SoundKind) => ({ method: 'PUT', url: `${url.origin}/api/v1/links/${id}/mixes/${mix}/${kind}` });
+	const hasStems = sounds.some(({ kind }) => kind === 'stems');
+	const uploads = { upload: tell('sound'), ...(hasStems && { stemsUpload: tell('stems') }) };
+	return answerJSON({ ...describe(url, { id, ends }), mix, ...uploads }, 201);
 }
 
-async function putSound({ request, env, ctx, url, id, mix }: Asked) {
+async function putSound(asked: Asked) {
+	return takeSound(asked, 'sound');
+}
+
+async function putStems(asked: Asked) {
+	return takeSound(asked, 'stems');
+}
+
+/** Takes one of the files that were announced for a mix. */
+async function takeSound({ request, env, ctx, url, id, mix }: Asked, kind: SoundKind) {
 	const owner = await readKey(request);
 	await limit(env.MAKING, request);
 	const length = request.headers.get('Content-Length');
 	if (length === null) throw new Refusal('no_length', 'The request does not say how long the file is.');
-	const sound = take(await getLinkNamed(env, id).beginSound(owner, mix));
+	const sound = take(await getLinkNamed(env, id).beginSound(owner, mix, kind));
 	if (!sound.isHere) {
 		if (Number(length) !== sound.bytes)
 			throw new Refusal('not_the_sound', `The file has ${length} bytes, not the ${sound.bytes} that were announced.`);
 		const work = storeSound(request, env, sound).then(async () => {
-			if (await getLinkNamed(env, id).finishSound(mix)) return;
+			if (await getLinkNamed(env, id).finishSound(mix, kind)) return;
 			await env.SONGS.delete(sound.place);
 			throw new Refusal('not_found', 'It was taken down meanwhile.');
 		});
@@ -343,7 +362,13 @@ async function getPage({ request, env, id }: Asked) {
 
 async function getSound({ request, env, id, mix }: Asked) {
 	await limit(env.READING, request);
-	return sendSound(request, env, take(await getLinkNamed(env, id).getSound(mix)));
+	return sendSound(request, env, take(await getLinkNamed(env, id).getSound(mix, 'sound')));
+}
+
+/** The stems of the newest mix, all in one file. */
+async function getStems({ request, env, id, mix }: Asked) {
+	await limit(env.READING, request);
+	return sendSound(request, env, take(await getLinkNamed(env, id).getSound(mix, 'stems')));
 }
 
 async function getReportForm({ request, env, id }: Asked) {

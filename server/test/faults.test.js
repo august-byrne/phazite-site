@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { beginToAsk, listen, make, makeKey, makeSong, send, startServer, until } from './share.js';
+import { beginToAsk, listen, make, makeKey, makeSong, send, sendStems, startServer, until } from './share.js';
 
 const server = await startServer({ main: 'test/broken.js' });
 const { askDesk, askLink, env, getFiles, getTables, makePerson, restart, runHourly, share } = server;
@@ -62,7 +62,9 @@ test('a link for which there is no place never begins, and so writes nothing', a
 test('a link that is asked to begin twice at once is there only if it has a place', async () => {
 	const { sound, ...song } = makeSong().body;
 	const [id, made] = ['B'.repeat(16), Date.now()];
-	const mix = { song, sound, place: `until/2030-01-01/${id}.m4a`, made, until: made + hour, ends: made + 24 * hour };
+	const at = (place) => [{ ...sound, kind: 'sound', stems: [], place }];
+	const times = { made, until: made + hour, ends: made + 24 * hour };
+	const mix = { song, sounds: at(`until/2030-01-01/${id}.m4a`), ...times };
 	const begin = (most) => env.LINKS.getByName(id).begin(id, 'a'.repeat(64), mix, '203.0.113.250', most);
 	const isBooked = async () => (await askDesk('SELECT * FROM mixes WHERE link = ?', id)).length > 0;
 	// While the first hears that there is no room, there is some for the second.
@@ -78,7 +80,7 @@ test('a link that is asked to begin twice at once is there only if it has a plac
 	assert.deepEqual(await askLink(id, 'SELECT number FROM mixes'), [{ number: 1 }]);
 
 	// So it is with one more mix: asked for twice, it is one, with the same number for both.
-	const add = (place) => env.LINKS.getByName(id).addMix('a'.repeat(64), { ...mix, place }, '203.0.113.250', 1e9);
+	const add = (place) => env.LINKS.getByName(id).addMix('a'.repeat(64), { ...mix, sounds: at(place) }, '203.0.113.250', 1e9);
 	assert.deepEqual(await Promise.all([add('one'), add('one')]), [2, 2]);
 	assert.equal(await add('one'), 2);
 	assert.equal(await add('another'), 3);
@@ -214,6 +216,35 @@ test('a new mix is heard though the oldest can’t go before later', async () =>
 	await env.LINKS.getByName(link.id).ring();
 	assert.equal((await getFiles(link.id)).length, 5);
 	assert.equal((await askDesk('SELECT * FROM mixes WHERE link = ?', link.id)).length, 5);
+});
+
+test('a new mix is heard though the stems of the one before can’t go before later', async () => {
+	const ask = makePerson();
+	const stems = ['Drums', 'Bass'];
+	const [first, second] = [makeSong({ stems }), makeSong({ stems })];
+	const link = await share(ask, first);
+	const more = await make(ask, second, link);
+	assert.equal((await send(ask, more, second.file)).status, 200);
+	await env.SONGS.put('stuck', '');
+	assert.equal((await sendStems(ask, more, second.stemsFile)).status, 200);
+	const getHeard = async () => (await (await ask('GET', `/s/${link.id}/1-stems.m4a`)).status);
+	const { mixes } = await (await ask('GET', `/api/v1/links/${link.id}/song`)).json();
+	assert.deepEqual(mixes.map(({ number, stems }) => [number, stems?.tracks.length]), [[2, 2], [1, undefined]]);
+	assert.equal(await getHeard(), 404);
+	assert.equal((await getFiles(link.id)).length, 4);
+	// They still take their room, and there is another try in ten minutes.
+	const getBytes = () => askDesk('SELECT bytes FROM mixes WHERE link = ? AND number = 1', link.id);
+	assert.deepEqual(await getBytes(), [{ bytes: first.file.length + first.stemsFile.length }]);
+	const ringing = env.LINKS.getByName(link.id);
+	await assert.rejects(ringing.ring());
+	await env.SONGS.delete('stuck');
+	assert.ok(isInTenMinutes((await ringing.ring()).at));
+	assert.equal((await getFiles(link.id)).length, 3);
+	assert.deepEqual(await getBytes(), [{ bytes: first.file.length }]);
+	// Then nothing is left to do until the first of them ends.
+	assert.ok((await ringing.ring()).at > Date.now() + 24 * hour);
+	assert.equal((await ask('GET', `/s/${link.id}/2-stems.m4a`)).status, 200);
+	assert.equal((await ask('GET', `/s/${link.id}/1.m4a`)).status, 200);
 });
 
 test('a new mix is there though the one that waited can’t go before later', async () => {
