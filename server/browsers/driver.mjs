@@ -119,6 +119,12 @@ export async function startBrowser(name, port = 4500 + (process.pid % 400)) {
 				const [element] = Object.values(await post('/element', { using: 'css selector', value: selector }));
 				const press = () => post(`/element/${element}/click`);
 				if (!phone) return press();
+				// It takes a place in the window for one on the page: its finger comes down as far above that as the page is
+				// scrolled. A script presses there.
+				if (await post('/execute/sync', { script: 'return scrollY > 0;', args: [] })) {
+					const script = 'document.querySelector(arguments[0]).click();';
+					return post('/execute/sync', { script, args: [selector] });
+				}
 				// A busy Mac may take seconds to lift the simulated iPhone's finger: then it presses again.
 				for (let isHeld = true, tries = 0; isHeld && tries < 5; tries += 1) {
 					await post('/execute/sync', { script: watchPress, args: [] });

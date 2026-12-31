@@ -213,6 +213,8 @@ test('a share link in a real browser', async (t) => {
 	});
 
 	await part('a note is where the song is', async () => {
+		// Which waits there: a busy Mac may take seconds to press.
+		if (await browser.run("return !document.querySelector('#sound').paused;")) await browser.click('#play');
 		await goToBar(9);
 		await browser.click('#add');
 		await browser.type('#note-text', 'Louder here');
@@ -222,7 +224,7 @@ test('a share link in a real browser', async (t) => {
 		assert.equal(others.length, 0);
 		assert.equal(note.text, 'Louder here');
 		assert.equal(note.version, 'First mix');
-		assert.ok(Math.abs(note.bar - 9) < 0.5, `It is at bar ${note.bar}.`);
+		assert.ok(Math.abs(note.bar - 9) < 0.01, `It is at bar ${note.bar}.`);
 	});
 
 	await part('what others write is there at once', async () => {
