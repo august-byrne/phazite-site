@@ -4,13 +4,18 @@
 
 import data from '../generated/release.json';
 
-export interface Release {
-	version: string;
-	notes: string;
-	installer: string;
+export interface Download {
+	address: string;
 	fileName: string;
 	size: number;
 	sha256: string;
+}
+
+export interface Release {
+	version: string;
+	notes: string;
+	windows: Download;
+	linux: Download;
 }
 
 export const repository = 'https://github.com/august-byrne/Phazite';

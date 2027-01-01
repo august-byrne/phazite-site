@@ -64,25 +64,31 @@ async function readLatestRelease() {
 
 	const file = await response.json();
 	const version = String(file.version ?? '');
-	const windows = file.windows ?? {};
-	const download = `${releases}/download/v${version}/`;
 
 	if (file.app !== 'Phazite') fail("the update file isn't Phazite's.");
 	if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`the update file's version, "${version}", isn't one.`);
 	if (file.notes !== `${releases}/tag/v${version}`) fail("the update file's notes aren't its release's page.");
-	if (typeof windows.installer !== 'string' || !windows.installer.startsWith(download))
-		fail("the update file's installer isn't in its release.");
-	if (!Number.isInteger(windows.size) || windows.size <= 0) fail("the update file's size isn't one.");
-	if (!/^[0-9a-f]{64}$/.test(String(windows.sha256))) fail("the update file's SHA-256 isn't one.");
 
 	return {
 		version,
 		notes: file.notes,
-		installer: windows.installer,
-		fileName: windows.installer.slice(download.length),
-		size: windows.size,
-		sha256: windows.sha256,
+		windows: readDownload(version, 'Windows installer', { ...file.windows, address: file.windows?.installer }),
+		linux: readDownload(version, 'Linux archive', { ...file.linux, address: file.linux?.archive }),
 	};
+}
+
+// One system's download, which must be a file of the release itself, with its size and its SHA-256. Its name goes into
+// the commands the Download page shows.
+function readDownload(version, name, { address, size, sha256 }) {
+	const release = `${releases}/download/v${version}/`;
+	const fileName = String(address).slice(release.length);
+
+	if (!String(address).startsWith(release) || !/^[\w.-]+$/.test(fileName))
+		fail(`the update file's ${name} isn't in its release.`);
+	if (!Number.isInteger(size) || size <= 0) fail(`the size of the update file's ${name} isn't one.`);
+	if (!/^[0-9a-f]{64}$/.test(String(sha256))) fail(`the SHA-256 of the update file's ${name} isn't one.`);
+
+	return { address, fileName, size, sha256 };
 }
 
 function fail(message) {

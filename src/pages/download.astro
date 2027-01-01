@@ -1,23 +1,38 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The Download page, for a musician first. At the top, how to get Phazite: the latest release's installer, as its update
-// file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out. Lower down,
-// what fewer people need: installing for every user, updates, checking the download, and building Phazite from its
-// source. It is written as the home page is (index.astro says how), but for the exact steps nobody could guess.
+// The Download page, for a musician first. At the top, how to get Phazite: the latest release's download for each system,
+// as its update file names it (scripts/sync.mjs), or, while there is no release, how to hear when the first one is out.
+// Lower down, what fewer people need: installing for every user, the steps on Linux, updates, checking the download, and
+// building Phazite from its source. It is written as the home page is (index.astro says how), but for the exact steps
+// nobody could guess.
 import { Aside, Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import LucideIcon from '../components/LucideIcon.astro';
 import { formatSize, getRelease, repository } from '../lib/site';
 
 const release = getRelease();
-const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${release.sha256}'` : '';
+const downloads = release
+	? [
+			{ system: 'Windows', needs: 'Windows 11', ...release.windows },
+			{ system: 'Linux', needs: 'A 64-bit system as new as Ubuntu 24.04 or Debian 13', ...release.linux },
+		]
+	: [];
+
+// What a terminal is given. The archive holds one folder, of its own name.
+const installOnLinux = release
+	? `tar -xf ${release.linux.fileName}\n${release.linux.fileName.replace(/\.tar\.xz$/, '')}/install.sh`
+	: '';
+const checkOnWindows = release
+	? `(Get-FileHash .\\${release.windows.fileName}).Hash -eq '${release.windows.sha256}'`
+	: '';
+const checkOnLinux = release ? `echo '${release.linux.sha256}  ${release.linux.fileName}' | sha256sum --check` : '';
 ---
 
 <StarlightPage
 	frontmatter={{
 		title: 'Download',
 		description: release
-			? `Download Phazite ${release.version} or build it yourself.`
+			? `Download Phazite ${release.version} for Windows or Linux, or build it yourself.`
 			: 'Hear when the first release is out or build Phazite yourself.',
 		editUrl: `https://github.com/august-byrne/phazite-site/edit/main/src/pages/download.astro`,
 		tableOfContents: false,
@@ -26,18 +41,24 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 	{
 		release ? (
 			<>
-				<div class="get pz-card not-content">
-					<div>
-						<p class="name">Phazite {release.version}</p>
-						<p class="details">{formatSize(release.size)}</p>
+				{downloads.map(({ system, needs, size, address }) => (
+					<div class="get pz-card not-content">
+						<div>
+							<p class="name">
+								Phazite {release.version} for {system}
+							</p>
+							<p class="details">
+								{needs} · {formatSize(size)}
+							</p>
+						</div>
+						<a class="pz-button primary" href={address} aria-label={`Download for ${system}`}>
+							<LucideIcon name="download" />
+							Download
+						</a>
 					</div>
-					<a class="pz-button primary" href={release.installer}>
-						<LucideIcon name="download" />
-						Download
-					</a>
-				</div>
+				))}
 				<p>
-					Open the file and follow the steps. Phazite offers its free sound packs when it first opens.{' '}
+					On Windows, open the file and follow the steps. On Linux, <a href="#on-linux">run two lines</a> in a terminal. Phazite offers its free sound packs when it first opens.{' '}
 					<a href={release.notes}>What’s new in {release.version}</a>
 				</p>
 			</>
@@ -45,7 +66,7 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 			<>
 				<div class="get pz-card not-content">
 					<div>
-						<p class="name">Phazite</p>
+						<p class="name">Phazite for Windows and Linux</p>
 						<p class="details">No installer yet</p>
 					</div>
 					<a class="pz-button primary" href={repository}>
@@ -67,12 +88,31 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 		release && (
 			<>
 				<h2>Installing and updating</h2>
+				<h3>On Windows</h3>
 				<ul>
 					<li>
 						Run the installer with <code>/ALLUSERS</code> to install Phazite for everyone on the PC. Without it you
 						don’t need admin rights.
 					</li>
 					<li>Phazite can look for updates and install them when you say so.</li>
+				</ul>
+
+				<h3 id="on-linux">On Linux</h3>
+				<p>Run this in a terminal from the folder you downloaded to:</p>
+				<Code code={installOnLinux} lang="bash" />
+				<ul>
+					<li>Phazite is then in your applications menu. You don’t need admin rights.</li>
+					<li>Phazite can look for updates. When there is one, download it and install it the same way.</li>
+					<li>
+						<code>~/.local/lib/phazite/install.sh --uninstall</code> uninstalls it.
+					</li>
+					<li>
+						Hardly anyone has tried Phazite on Linux yet. <a href={`${repository}/issues`}>Tell us</a> what doesn’t work.
+					</li>
+				</ul>
+
+				<h3>On both</h3>
+				<ul>
 					<li>Your projects, presets and sounds stay when you uninstall Phazite.</li>
 					<li>
 						<a href={`${repository}/releases`}>Every release</a> is on GitHub with its source code.
@@ -81,17 +121,23 @@ const check = release ? `(Get-FileHash .\\${release.fileName}).Hash -eq '${relea
 
 				<h2>Check the download</h2>
 				<p>
-					Run this in PowerShell from the folder you downloaded to. It prints <code>True</code> if the installer is the
+					On Windows, run this in PowerShell from the folder you downloaded to. It prints <code>True</code> if the
+					installer is the original.
+				</p>
+				<Code code={checkOnWindows} lang="powershell" />
+				<p>
+					On Linux, run this in a terminal there. It prints <code>OK</code> after the file’s name if the archive is the
 					original.
 				</p>
-				<Code code={check} lang="powershell" />
+				<Code code={checkOnLinux} lang="bash" />
 			</>
 		)
 	}
 
 	<h2 id="build-it-yourself">Build it yourself</h2>
 	<p>
-		Follow <a href={`${repository}#try-it`}>the steps in the README</a>. You need about 15 GB of free space.{' '}
+		You can build Phazite <a href={`${repository}#try-it`}>on Windows</a> or{' '}
+		<a href={`${repository}/blob/main/docs/building.md#linux-and-wsl2`}>on Linux</a>. You need about 15 GB of free space.{' '}
 		<a href={`${repository}/blob/main/docs/building.md`}>Building Phazite</a> explains each step and covers common
 		problems.
 	</p>
