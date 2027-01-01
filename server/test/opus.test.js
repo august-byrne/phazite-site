@@ -191,6 +191,22 @@ describe('a file with stems', () => {
 		await assert.rejects(measureTracks(writeTracks(songs(12), { areApart: true }), 2), /too far from one another/);
 	});
 
+	test('has no more chunks and packets than a player can keep in mind, in all tracks together', async () => {
+		const songs = (seconds) => ({ count: 32, seconds, packetBytes: 3 });
+		assert.equal((await measureTracks(makeStems(songs(374)), 32))[31], 374);
+		await assert.rejects(measureTracks(makeStems(songs(375)), 32), /too many chunks/);
+		// Nobody has the server read more of them than that: the last of these isn't looked at.
+		const many = describeSong({ seconds: 140, packetBytes: 3, perChunk: 1 });
+		await assert.rejects(measureTracks(writeTracks([many, many, { ...many, codec: 'mp4a' }]), 3), /too many chunks/);
+		// Of packets that all have one size there can be any number without a longer index.
+		const packets = Array(350_000).fill(makePacket(3));
+		const [lengths, samples] = [[[packets.length, 960]], packets.length * 960 - 312];
+		const silence = describeSong({ packets, lengths, edits: [[samples, 312, 0x10000]], perChunk: 40_000, sameSize: 3 });
+		const seconds = samples / 48_000;
+		assert.deepEqual(await measureTracks(writeTracks([silence, silence]), 2), [seconds, seconds]);
+		await assert.rejects(measureTracks(writeTracks([silence, silence, silence]), 3), /too many packets/);
+	});
+
 	test('has nothing between them, and each of them once', async () => {
 		const file = makeStems();
 		const second = file.indexOf('stco', file.indexOf('stco') + 4) + 12;
@@ -371,21 +387,26 @@ describe('refused is', () => {
 	});
 });
 
-test('looking at a large file takes a few milliseconds', async () => {
-	const file = makeOpus({ seconds: 2800 });
-	assert.ok(file.length > 89_000_000);
-	// The processor's time, not the clock's, as other tests run meanwhile.
-	const start = process.cpuUsage();
-	assert.equal(await measure(file), 2800);
-	const { user, system } = process.cpuUsage(start);
-	assert.ok(user + system < 50_000, 'It takes too long.'); // microseconds
-});
+describe('looking at a file takes a few milliseconds', () => {
+	/** Calls something, and checks how much of the processor's time that takes: not the clock's, nor that of other threads. */
+	async function checkTime(act) {
+		const start = process.threadCpuUsage();
+		const result = await act();
+		const { user, system } = process.threadCpuUsage(start);
+		assert.ok(user + system < 50_000, `It takes ${(user + system) / 1000} ms.`);
+		return result;
+	}
+	const places = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
 
-test('so does looking at as many stems as there may be', async () => {
-	const file = makeStems({ seconds: 370, count: 32, packetBytes: 160 });
-	assert.ok(file.length > 90_000_000 && file.length < 100_000_000);
-	const start = process.cpuUsage();
-	assert.deepEqual(await measureTracks(file, 32, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]), Array(32).fill(370));
-	const { user, system } = process.cpuUsage(start);
-	assert.ok(user + system < 50_000, 'It takes too long.');
+	test('if it is a large one', async () => {
+		const file = makeOpus({ seconds: 2800 });
+		assert.ok(file.length > 89_000_000);
+		assert.equal(await checkTime(() => measure(file, places)), 2800);
+	});
+
+	test('if it has as many stems as there may be', async () => {
+		const file = makeStems({ seconds: 370, count: 32, packetBytes: 160 });
+		assert.ok(file.length > 90_000_000 && file.length < 100_000_000);
+		assert.deepEqual(await checkTime(() => measureTracks(file, 32, places)), Array(32).fill(370));
+	});
 });

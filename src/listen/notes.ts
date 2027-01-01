@@ -31,6 +31,8 @@ export interface Note extends Words {
 	place: Place;
 	/** Where that is in the mix that plays, in seconds from its start: findMoment(). */
 	at: number;
+	/** The name of the stem that it is about, if that was on alone as it was written. */
+	stem?: string;
 	/** Whether the song's maker has ticked it off. */
 	isDone?: boolean;
 	/** The first one first. */
@@ -197,8 +199,8 @@ export function writeNotes({ title }: Pick<Song, 'title'>, mix: Mix, notes: read
 	const names = new Set(notes.map((note) => note.name));
 	const from = names.size === 1 && notes[0]?.name ? ` from ${notes[0].name}` : '';
 	const lines = notes.flatMap((note) => {
-		const { at, name, text, isDone, replies = [] } = note;
-		const where = [describeBar(mix, getBarAt(mix, at)), getOtherVersion(note, mix), isDone ? 'done' : ''];
+		const { at, name, stem, text, isDone, replies = [] } = note;
+		const where = [describeBar(mix, getBarAt(mix, at)), stem, getOtherVersion(note, mix), isDone ? 'done' : ''];
 		const who = !from && name ? `${name}: ` : '';
 		return [
 			`${formatExactTime(at)} (${where.filter(Boolean).join(', ')}): ${who}${indent(text)}`,
@@ -233,8 +235,9 @@ export function countNotes(count: number) {
 }
 
 /** All of a note that shows while a mix plays: two with the same look alike. */
-export function getLook({ id, at, text, name, place, isDone = false, isOthers = false, replies = [] }: Note) {
-	return JSON.stringify([id, at, text, name, place.mix, place.version, isDone, isOthers, replies.map(getReplyLook)]);
+export function getLook({ id, at, stem = '', text, name, place, isDone = false, isOthers = false, replies = [] }: Note) {
+	const { mix, version } = place;
+	return JSON.stringify([id, at, stem, text, name, mix, version, isDone, isOthers, replies.map(getReplyLook)]);
 }
 
 function getReplyLook({ id, text, name, isOthers = false, isFromOwner = false }: Reply) {

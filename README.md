@@ -35,7 +35,7 @@ Then look at the home page in both themes (`npm run dev`), move a step's `view` 
 
 ## The listening page
 
-The listening page (`src/listen/ListeningPage.astro`, with its scripts and styles beside it) is where a song is heard, in one mix or several, and notes are left at exact times. Its other view, `#notes`, has all the notes, for whoever made the song to go through. It is shown in two places:
+The listening page (`src/listen/ListeningPage.astro`, with its scripts and styles beside it) is where a song is heard, in one mix or several, and notes are left at exact times. Its other view, `#notes`, has all the notes, for whoever made the song to go through. Where a mix came with its stems, each can be switched off or heard alone (`stems.ts`, in browsers that can decode them: Safari from 26). It is shown in two places:
 
 - `/listen/` on this site (`src/pages/listen.astro`) is a sample, with House Groove, one of the songs that come with Phazite. The notes are only in the listener's browser, and a button copies them, to send them. Nothing on the site leads to it yet, and it tells search engines not to list it.
 - The sharing server shows it for a link that Phazite made, and everyone with the link sees the notes.

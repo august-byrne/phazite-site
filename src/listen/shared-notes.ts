@@ -273,7 +273,7 @@ export class SharedNotes implements NoteKeeper {
 		const [note = '', reply] = id.split('/');
 		const words = change.note ?? change.reply;
 		const { mix, at } = change.note?.place ?? {};
-		const body = words && JSON.stringify({ mix, at, text: words.text, name: words.name });
+		const body = words && JSON.stringify({ mix, at, stem: change.note?.stem, text: words.text, name: words.name });
 		const method = words ? 'PUT' : 'DELETE';
 		// It goes on its way even if the page closes.
 		const path = `/notes/${note}${reply ? `/replies/${reply}` : ''}`;

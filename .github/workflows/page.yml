@@ -13,6 +13,8 @@ on:
       - server/src/live.ts
       - src/listen/live.ts
       - src/listen/player.ts
+      - src/listen/stem-file.ts
+      - src/listen/stems.ts
       - .github/workflows/page.yml
   workflow_dispatch:
 

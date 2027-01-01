@@ -29,8 +29,8 @@ export function makeBox(name, ...contents) {
 
 const makeTable = (name, rows) => makeBox(name, write32(0, rows.length), writeNumbers(4, rows.flat()));
 
-/** What goes into the file of a song this long. The tests change it. */
-export function describeSong({ seconds = 2, packetBytes = 640, skipped = 312 } = {}) {
+/** What goes into the file of a song this long, and what of that is to be something else: `changes`. */
+export function describeSong({ seconds = 2, packetBytes = 640, skipped = 312, ...changes } = {}) {
 	const samples = Math.round(seconds * 48_000) + skipped;
 	const count = Math.ceil(samples / 960);
 	const whole = { version: 0, channels: 2, skipped, mapping: 0 };
@@ -61,6 +61,7 @@ export function describeSong({ seconds = 2, packetBytes = 640, skipped = 312 } =
 		hidden: '',
 		inside: [],
 		between: [],
+		...changes,
 	};
 }
 

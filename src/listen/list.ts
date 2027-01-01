@@ -55,13 +55,14 @@ export function makeNote(note: Note, player: Player, actions: NoteActions, repli
 		show(now) {
 			note = now;
 			const { mix } = player;
-			const { isDone = false, isOthers = false } = note;
+			const { stem = '', isDone = false, isOthers = false } = note;
 			const at = formatExactTime(note.at);
 			const bar = getBarAt(mix, note.at);
 			setText(time, at);
 			setAttribute(time, 'aria-label', `Play from ${at}, ${describeBar(mix, bar)}`);
 			setText(find('.bar', element), `Bar ${bar}`);
 			setText(find('.text', element), note.text);
+			setText(find('.about', element), stem);
 			setText(find('.name', element), describeWriter(note, mix));
 			element.classList.toggle('done', isDone);
 			find('.tick', element).hidden = !isDone;

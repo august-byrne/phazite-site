@@ -76,10 +76,19 @@ const { sound, version } = song.mixes[0];
 			<p id="kept" class="hint" role="status" hidden></p>
 			<textarea id="text-to-copy" class="text-to-copy" rows="6" aria-label="Text to copy" readonly hidden></textarea>
 
-			{/* Over the pointer: the notes the song has just played past, each for a moment, and the note that is open or being
-			written, or what was deleted or cancelled, to have back. */}
+			{/* Over the pointer: the notes the song has just played past, each for a moment, the switches for the mix's stems
+			(stem-switch.ts), and the note that is open or being written, or what was deleted or cancelled, to have back. */}
 			<div class="place in-song">
 				<div id="passing" aria-live="polite"></div>
+				<div id="stems" class="bubble" role="group" aria-label="Stems" tabindex="-1" hidden>
+					<p class="state">
+						<span>Stems</span>
+						<span class="late" role="status"></span>
+						<button type="button" class="link all-on" hidden>All on</button>
+					</p>
+					<ul></ul>
+					<p class="too-old" hidden>This browser can’t play stems yet. Update it, or try another one.</p>
+				</div>
 				<div id="card" class="bubble" role="group" aria-label="Note" tabindex="-1" hidden></div>
 				<form id="writing" class="bubble" hidden>
 					<p id="first" class="first" hidden>Save or cancel this note first.</p>
@@ -137,6 +146,12 @@ const { sound, version } = song.mixes[0];
 			<p id="trouble" class="trouble" role="alert" hidden>
 				The song didn’t load. <button type="button" id="retry" class="link">Try again</button>
 			</p>
+			<p id="stems-trouble" class="trouble" role="alert" hidden>
+				The stems didn’t load. <button type="button" class="link">Try again</button>
+			</p>
+			<p id="some-off" class="trouble in-notes" hidden>
+				<span></span> <button type="button" class="link all-on">All on</button>
+			</p>
 			<Timeline />
 			<div class="transport">
 				<canvas id="map" aria-hidden="true"></canvas>
@@ -146,10 +161,18 @@ const { sound, version } = song.mixes[0];
 						<path class="icon-pause" d="M7.5 5.5v13M16.5 5.5v13"></path>
 					</svg>
 				</button>
-				<button type="button" id="add" class="pz-button in-song">
-					<LucideIcon name="message-square" />
-					<span>Add note</span>
-				</button>
+				<div class="actions in-song">
+					<button type="button" id="stems-open" class="pz-button" aria-expanded="false" aria-controls="stems" hidden>
+						<LucideIcon name="sliders-horizontal" />
+						<span>Stems</span>
+						<span class="count" aria-hidden="true"></span>
+						<span class="unseen"></span>
+					</button>
+					<button type="button" id="add" class="pz-button">
+						<LucideIcon name="message-square" />
+						<span>Add note</span>
+					</button>
+				</div>
 				<div class="steps in-notes">
 					<button type="button" id="previous" class="pz-button" aria-label="Previous note">
 						<LucideIcon name="chevron-left" />
@@ -173,6 +196,7 @@ const { sound, version } = song.mixes[0];
 				<p class="text" dir="auto"></p>
 				<div class="foot">
 					<span class="tick"><LucideIcon name="check" /> Done</span>
+					<span class="about" dir="auto"></span>
 					<span class="name"></span>
 					<button type="button" class="link reply">Reply</button>
 					<button type="button" class="link edit">Edit</button>
@@ -237,6 +261,13 @@ const { sound, version } = song.mixes[0];
 
 		<template id="mix">
 			<label><input type="radio" name="mix" class="unseen" /><span class="name" dir="auto"></span> <span class="date"></span></label>
+		</template>
+
+		<template id="stem">
+			<li>
+				<button type="button" class="toggle"><span class="name" dir="auto"></span></button>
+				<button type="button" class="solo">Solo</button>
+			</li>
 		</template>
 
 		<template id="close">

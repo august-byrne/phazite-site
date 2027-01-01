@@ -124,9 +124,15 @@ export const makeKey = () => randomBytes(32).toString('base64url');
 export const tellOf = (file) => ({ bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') });
 
 /** A song, as Phazite tells of it, and its sound, with that of its stems if there are names for some. */
-export function makeSong({ seconds = 4, file = makeOpus({ seconds }), mix = 'Second mix', stems = [], ...changes } = {}) {
+export function makeSong({
+	seconds = 4,
+	file = makeOpus({ seconds }),
+	mix = 'Second mix',
+	stems = [],
+	stemsFile = stems.length > 0 ? makeStems({ seconds, count: stems.length }) : undefined,
+	...changes
+} = {}) {
 	const bars = Math.max(Math.floor(seconds / 2), 1);
-	const stemsFile = stems.length > 0 ? makeStems({ seconds, count: stems.length }) : undefined;
 	const tracks = stems.map((name, index) => ({ name, colour: index % 2 ? 'blue' : 'orange' }));
 	const body = {
 		title: 'House Groove',

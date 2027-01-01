@@ -16,12 +16,15 @@ in. */
 const mostBesides = 4096;
 /** In one box. */
 const mostBoxes = 50;
-/** More than three hours have, with a second in each as Phazite's. */
+/** In all tracks together. More than three hours have, with a second in each as Phazite's. */
 const mostChunks = 12_000;
 /** Bytes. As much as ffmpeg puts into one. No more are read at once, either. */
 const longestChunk = 1024 * 1024;
 /** In one chunk. As many as ffmpeg makes of a quarter of an hour of silence. */
 const mostPackets = 50_000;
+/** In all tracks together: as many as the longest index has sizes for. A player needs memory for each, and where they all
+have one size the index doesn't get longer with them. */
+const mostPacketsInAll = 1_000_000;
 /** Seconds between chunks of several tracks that are next to one another: a player reads a moment of all tracks at once. */
 const mostApart = 10;
 /** Bytes for each 20 ms: as many as Opus has for a frame, and how many those are. */
@@ -107,13 +110,21 @@ function readIndex(front: Uint8Array, fileSize: number, count: number) {
 	const songs = boxes.filter(([name]) => name === 'trak');
 	if (songs.length !== count) throw new NotOpus(`The file has ${songs.length} tracks, not ${count}.`);
 	const unitsPerSecond = read32(getBox(toBoxes(boxes.filter(([name]) => name !== 'trak')), 'mvhd'), 12);
-	const tracks = songs.map(([, song]) => readTrack(readBoxes(song), unitsPerSecond));
+	let chunksLeft = mostChunks;
+	const tracks = songs.map(([, song]) => {
+		const track = readTrack(readBoxes(song), unitsPerSecond, chunksLeft);
+		chunksLeft -= track.chunks.length;
+		return track;
+	});
+	const packets = tracks.reduce((sum, { lastPacket }) => sum + lastPacket + 1, 0);
+	if (packets > mostPacketsInAll) throw new NotOpus('The sound is in too many packets.');
 	const inTables = tracks.reduce((sum, { tables }) => sum + tables, 0);
 	if (index.end > inTables + mostBesides * count) throw new NotOpus('The index has something else in it.');
 	return { tracks, sound };
 }
 
-function readTrack(track: Boxes, unitsPerSecond: number): Track {
+/** Reads what the index says of a track, which may have so many chunks. */
+function readTrack(track: Boxes, unitsPerSecond: number, most: number): Track {
 	const media = openBox(track, 'mdia');
 	const about = openBox(media, 'minf');
 	const tables = openBox(about, 'stbl');
@@ -124,7 +135,7 @@ function readTrack(track: Boxes, unitsPerSecond: number): Track {
 	if (source.size !== 1 || read32(getBox(source, 'url '), 0) !== 1) throw new NotOpus('The sound is in another file.');
 	const skipped = readHead(getBox(tables, 'stsd'));
 
-	const { chunks, packets } = findChunks(getBox(tables, 'stsc'), getBox(tables, 'stco'));
+	const { chunks, packets } = findChunks(getBox(tables, 'stsc'), getBox(tables, 'stco'), most);
 	const readLength = findLengths(getBox(tables, 'stts'), packets);
 	const readSize = findSizes(getBox(tables, 'stsz'), packets);
 	const lastPacket = packets - 1;
@@ -138,7 +149,6 @@ function readTrack(track: Boxes, unitsPerSecond: number): Track {
 /** The chunks of all tracks as they are in the file: one right after the other, from the sound's start to its end. */
 function lineUp(tracks: Track[], sound: Box) {
 	const line = tracks.flatMap((track) => track.chunks.map((chunk) => ({ track, chunk })));
-	if (line.length > mostChunks) throw new NotOpus('The sound is in too many chunks.');
 	line.sort((a, b) => a.chunk.start - b.chunk.start);
 	if (line[0]?.chunk.start !== sound.start) throw new NotOpus('The sound does not start with the first chunk.');
 	let latest = 0;
@@ -216,10 +226,10 @@ function readHead(view: DataView) {
 
 /** A track's chunks, one after the other in the file, and how many packets there are. Where each chunk ends hangs on the
 other tracks. */
-function findChunks(countBox: DataView, placeBox: DataView) {
+function findChunks(countBox: DataView, placeBox: DataView, most: number) {
 	const counts = readTable(countBox, 3);
 	const places = readTable(placeBox, 1);
-	if (places.rows > mostChunks) throw new NotOpus('The sound is in too many chunks.');
+	if (places.rows > most) throw new NotOpus('The sound is in too many chunks.');
 	const chunks: Chunk[] = [];
 	let first = 0;
 	for (let row = 0; row < counts.rows; row += 1) {
