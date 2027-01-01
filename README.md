@@ -16,7 +16,7 @@ The Phazite repository stays the one source of what the site shows about the app
 | `resources/licenses/notices.json` | What Phazite is built with, on the Licenses and notices page. |
 | `resources/icons/lucide/` | The icons. |
 
-Then it reads `phazite-update.json` from Phazite's latest release (the file Phazite's own update check reads) for the Download page: the installer's address, size and SHA-256. While there is no release, the page says how to build Phazite.
+Then it reads `phazite-update.json` from Phazite's latest release (the file Phazite's own update check reads) for the Download page: the address, size and SHA-256 of the installer for Windows and of the archive for Linux. While there is no release, the page says how to build Phazite.
 
 This repository holds the rest: the home, Download, About, Licenses and notices, and missing-page pages (`src/pages/`, `src/content/docs/about.mdx`, `src/content/docs/licenses.mdx`), the components they share (`src/components/`), the home page's motion (`src/scripts/home.ts`) and its pictures of the app (`src/pictures/`, below), the listening page (`src/listen/`, below) and the server that shows it for a link (`server/`, below), the theme (`src/styles/theme.css`, from the app's `DesignTokens.h`), and the plug-in that turns the guide's relative links into the site's or GitHub's (`src/plugins/guide-links.mjs`).
 
